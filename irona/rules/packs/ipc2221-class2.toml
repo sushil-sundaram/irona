@@ -1,0 +1,45 @@
+# IPC-2221B, performance class 2: electrical conductor spacing (Table 6-1).
+#
+# NOT YET CHECKED AGAINST THE PUBLISHED STANDARD. The table below is the IPC-2221B layout as reproduced by
+# EMA Design Automation (source); it agrees with other reproductions of revision B. IPC-2221C (2023) renumbers
+# the columns and changes some values (for example 0.075 mm under solder mask at 0-30 V), so check the
+# revision your customer asks for and set `verified = true` once compared with the standard itself.
+
+id = "ipc2221-class2"
+name = "IPC-2221B, class 2"
+version = "2221B.1"
+kind = "ipc"
+source = "https://www.ema-eda.com/ema-resources/blog/pcb-clearance-and-creepage-distance-table/ (reproduces IPC-2221B Table 6-1)"
+read = 2026-12-09
+verified = false
+
+[values.ipc_class]
+rule = "set"
+value = [2]
+ref = "Performance class used by the design-review analyzers"
+
+# Minimum spacing (mm) between conductors at a voltage (DC or AC peak) between them. Rows are inclusive upper
+# bounds in volts; above the last row add `per_volt_above` for every volt over it.
+#   B1 internal conductors
+#   B2 external, uncoated, sea level to 3050 m
+#   B3 external, uncoated, above 3050 m
+#   B4 external, with permanent polymer coating (solder mask), any elevation
+#   A5 external, conformal coating over the assembly, any elevation
+#   A6 external component lead/termination, uncoated, sea level to 3050 m
+#   A7 external component lead/termination, conformal coating, any elevation
+[values.conductor_spacing]
+rule = "min"
+ref = "Table 6-1 Electrical Conductor Spacing"
+columns = ["B1", "B2", "B3", "B4", "A5", "A6", "A7"]
+rows = [
+  [15,  0.05, 0.1,  0.1,  0.05, 0.13, 0.13, 0.13],
+  [30,  0.05, 0.1,  0.1,  0.05, 0.13, 0.25, 0.13],
+  [50,  0.1,  0.6,  0.6,  0.13, 0.13, 0.4,  0.13],
+  [100, 0.1,  0.6,  1.5,  0.13, 0.13, 0.5,  0.13],
+  [150, 0.2,  0.6,  3.2,  0.4,  0.4,  0.8,  0.4],
+  [170, 0.2,  1.25, 3.2,  0.4,  0.4,  0.8,  0.4],
+  [250, 0.2,  1.25, 6.4,  0.4,  0.4,  0.8,  0.4],
+  [300, 0.2,  1.25, 12.5, 0.4,  0.4,  0.8,  0.8],
+  [500, 0.25, 2.5,  12.5, 0.8,  0.8,  1.5,  0.8],
+]
+per_volt_above = [0.0025, 0.005, 0.025, 0.00305, 0.00305, 0.00305, 0.00305]

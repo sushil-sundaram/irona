@@ -318,9 +318,10 @@ def main():
     parser.add_argument('--severity', default='all',
                         choices=['all', 'low', 'medium', 'high', 'critical'],
                         help='Minimum severity to report (default: all)')
-    parser.add_argument('--standard', default='fcc-class-b',
+    parser.add_argument('--standard', default=None,
                         choices=list(STANDARDS.keys()),
-                        help='Target EMC standard (default: fcc-class-b)')
+                        help='Target EMC standard (required unless the project config sets emc_standard; '
+                             'Irona passes the one from its emissions rule pack)')
     parser.add_argument('--text', action='store_true',
                         help='Print human-readable text report to stdout')
     parser.add_argument('--compact', action='store_true',
@@ -424,8 +425,10 @@ def main():
 
     # Apply config defaults to CLI args
     project = config.get('project', {})
-    if args.standard == 'fcc-class-b' and project.get('emc_standard'):
+    if args.standard is None and project.get('emc_standard'):
         args.standard = project['emc_standard']
+    if args.standard is None:
+        parser.error('no EMC standard: pass --standard or set project.emc_standard in the config')
     if args.market is None and project.get('compliance_market'):
         args.market = project['compliance_market']
     pdn_transient_a = None

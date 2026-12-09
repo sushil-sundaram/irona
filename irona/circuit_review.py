@@ -37,13 +37,38 @@ class CircuitReviewer:
         self.scripts_dir = scripts_dir or HAPPY_SCRIPTS_DIR
         self.python_bin = _python_interpreter()
 
+    def analyzer_config(self, project_dir: Path, rule_set) -> Path:
+        """The project's .kicad-happy.json settings (suppressions etc.) with the IPC class and EMC standard taken
+        from Irona's rule packs, written to a scratch file the analyzers read with --config."""
+        import sys
+        from irona.contract import scratch_dir
+
+        if str(self.scripts_dir) not in sys.path:
+            sys.path.insert(0, str(self.scripts_dir))
+        from project_config import load_config  # vendored kicad-happy
+
+        cfg = load_config(str(project_dir))
+        if rule_set.ipc_class is not None:
+            cfg.setdefault("design_intent", {})["ipc_class"] = rule_set.ipc_class
+        if rule_set.emission_standard():
+            cfg.setdefault("project", {})["emc_standard"] = rule_set.emission_standard()
+        path = scratch_dir("irona-review-") / ".kicad-happy.json"
+        path.write_text(json.dumps(cfg, indent=2, default=str), encoding="utf-8")
+        self.config_path = path
+        self.emc_standard = rule_set.emission_standard()
+        return path
+
+    def _config_args(self) -> list:
+        path = getattr(self, "config_path", None)
+        return ["--config", str(path)] if path else []
+
     def analyze_schematic(self, sch_path: Path, output_json: Optional[Path] = None) -> Dict[str, Any]:
         """Runs analyze_schematic.py on a KiCad 10 schematic (.kicad_sch)."""
         if not sch_path.exists():
             raise FileNotFoundError(f"Schematic file not found: {sch_path}")
 
         script = self.scripts_dir / "analyze_schematic.py"
-        cmd = [self.python_bin, str(script), str(sch_path)]
+        cmd = [self.python_bin, str(script), str(sch_path)] + self._config_args()
         if output_json:
             cmd.extend(["--output", str(output_json)])
 
@@ -71,7 +96,7 @@ class CircuitReviewer:
             raise FileNotFoundError(f"PCB file not found: {pcb_path}")
 
         script = self.scripts_dir / "analyze_pcb.py"
-        cmd = [self.python_bin, str(script), str(pcb_path)]
+        cmd = [self.python_bin, str(script), str(pcb_path)] + self._config_args()
         if output_json:
             cmd.extend(["--output", str(output_json)])
 
@@ -100,7 +125,9 @@ class CircuitReviewer:
             str(script),
             "--schematic", str(sch_json),
             "--pcb", str(pcb_json),
-        ]
+        ] + self._config_args()
+        if getattr(self, "emc_standard", None):
+            cmd += ["--standard", self.emc_standard]
         if output_json:
             cmd.extend(["--output", str(output_json)])
 
@@ -214,6 +241,9 @@ class CircuitReviewer:
         """Schematic + PCB + EMC analysis and a DFM audit; writes JSON and a Markdown summary."""
         out_dir = output_dir or pcb_path.parent / "irona-out" / "circuit-review"
         out_dir.mkdir(parents=True, exist_ok=True)
+        from irona import rules
+        rule_set = rules.load_for_board(pcb_path)
+        self.analyzer_config(Path(pcb_path).parent, rule_set)
 
         sch_json_path = out_dir / "schematic_analysis.json"
         pcb_json_path = out_dir / "pcb_analysis.json"
@@ -255,6 +285,9 @@ class CircuitReviewer:
             "subcircuits": self.build_subcircuits(sch_data),
             "dfm_audit": dfm_data,
             "emc_summary": emc_data.get("summary", {}),
+            "emc_standard": emc_data.get("target_standard") or self.emc_standard,
+            "ipc_class": rule_set.ipc_class,
+            "packs": rule_set.pack_ids,
             "findings_count": {
                 sev: sum(1 for f in findings if f["severity"] == sev) for sev in ("error", "warning", "info")
             } | {"total": len(findings)},

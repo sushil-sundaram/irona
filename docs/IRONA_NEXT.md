@@ -10,9 +10,11 @@
 | Section | State |
 |---|---|
 | §1 fixes | **Done** (redone 2026-12-09; the saved patch was no longer in the trash). See notes under §1. |
-| §2.1 command contract | **Done** for `drc`, `erc` (Irona engines) and `irona versions` (`irona/contract.py`). `check` keeps its old JSON report and `--check` exit 1 for CI. Rule packs (`packs`) are still empty. |
+| §2.1 command contract | **Done** for `drc`, `erc` (Irona engines) and `irona versions` (`irona/contract.py`). `check` keeps its old JSON report and `--check` exit 1 for CI. Result files list the packs used. |
+| §2.2 `rules build` / `rules check`, `drc --kicad`, `erc --kicad` | **Done** (2026-12-09). `irona/rules/`, `irona/kicad_cli.py`. |
 | §2.3 Assistant removal | **Done**. |
-| §3 onward | Not started. |
+| §3 rule packs | **Done** (2026-12-09), in TOML rather than YAML (KiCad's Python has `tomllib` but no PyYAML). See notes under §3. |
+| §4 onward | Not started. SimCraft limit line (§3) waits for §7. |
 
 ## 1. Fixes made earlier and then reverted
 
@@ -97,12 +99,12 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 3. Rule packs (standards as data)
 
-*   YAML files in `irona/rules/packs/`: name, version, kind (`fab`, `ipc`, `emissions`), source document and date
+*   TOML files in `irona/rules/packs/`: name, version, kind (`fab`, `ipc`, `emissions`), source document and date
     read, values. First release: `pcbpower-india-standard`, `ipc2221-class2`, `cispr32-class-b`. Later: JLCPCB,
     IPC class 3, CISPR class A (same format).
 *   Each key is marked `min` (larger wins), `max` (smaller wins) or `set` (intersection) so packs can be merged.
     IPC spacing is a table by voltage. A project net-class value is used only if stricter than the pack.
-*   A project selects packs in `rules/project.yaml`.
+*   A project selects packs in `rules/project.toml`, with its copper weight, IPC columns and net voltages.
 *   Emissions packs are generated from the CISPR tables already in `irona/happy/emc_formulas.py` (one source).
     `analyze_emc` stops defaulting to `fcc-class-b`; the IPC class comes from the pack, not `.kicad-happy.json`.
     SimCraft gets its limit line from Irona.
@@ -110,6 +112,21 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
     `simulation.py`, the MCP tools, the Rule Check plugin dialog (a typed value becomes a visible override), tests.
     The hard-coded 0.2 mm clearance goes. `emc_rules.py`'s loop-area and stitching constants are heuristics and
     stay in code.
+
+**Notes on what was built (2026-12-09).**
+
+*   `pcbpower-india-standard`: values from the PCB Power rigid-PCB capabilities page. The page has no date and no
+    standard/advanced tiers; it gives drill-to-copper only for inner layers, so that value is used for both.
+*   `ipc2221-class2`: the IPC-2221A PDF link was dead; the table comes from a published reproduction of IPC-2221B
+    Table 6-1, and the pack says `verified = false` (`rules check` reports it) until checked against a copy of
+    the standard. IPC-2221C changes some values (for example 0.075 mm under solder mask).
+*   `cispr32-class-b` holds only the standard's key; limits are read from `emc_formulas.STANDARDS`, so they cover
+    radiated emissions 30 MHz–1 GHz at 10 m (scaled 20·log10 for other distances), not conducted emissions.
+*   The generated `.kicad_dru` was checked with kicad-cli 10.0.8: with `VIN = 600` it reported the same clearance
+    violations as Irona's DRC, citing the `irona: 600 V on VIN, outer` rule. Irona also flags a VIN track
+    stub inside a VIN pad that KiCad does not report separately (KiCad reports the pad pair).
+*   `analyze_emc` now needs `--standard` or a configured `emc_standard`; the circuit review passes the pack's
+    standard and IPC class to the vendored analyzers through a scratch `--config` file.
 
 ## 4. Schematic: `circuit.json` and the generator
 
@@ -181,8 +198,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 10. Packaging
 
-*   No longer standard-library only: PyYAML; `requires-python >= 3.11` (`tomllib`); optional `simcraft` extra;
-    package data for `rules/packs/*.yaml` and `docs_kdt/**`. KiBot, ngspice, Freerouting and Java are external
+*   `requires-python >= 3.11` (`tomllib`) and package data for `rules/packs/*.toml`: done. Still to do: PyYAML
+    if §4/§5 keep YAML inputs (or TOML there too), optional `simcraft` extra, package data for `docs_kdt/**`. KiBot, ngspice, Freerouting and Java are external
     tools reported by `irona versions`.
 
 ## 11. Suggested order

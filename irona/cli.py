@@ -5,6 +5,7 @@ Command line entry point (also used by CI):
     python -m irona check  PROJECT [--check]          # DRC + ERC (one JSON report)
     python -m irona drc    PROJECT [--out FILE]       # DRC, contract format (one finding per line)
     python -m irona erc    PROJECT [--out FILE]       # ERC, contract format
+    python -m irona rules  build|check PROJECT        # rule packs -> .kicad_dru / .kicad_pro; check them
     python -m irona versions                          # versions of KiCad, KiBot, SimCraft, ngspice, ...
     python -m irona review PROJECT                    # SI/PI + circuit review
     python -m irona docs   PROJECT                    # report, schematic PDF, Gerbers, BOM, fab zip
@@ -65,6 +66,15 @@ def cmd_check(args) -> int:
     return 1 if args.check and failed else 0
 
 
+def _packs_of(folder) -> list:
+    """Pack ids for a result file; empty when the folder or its rules/project.toml can't be read."""
+    from irona import rules
+    try:
+        return rules.load(Path(folder)).pack_ids if Path(folder).is_dir() else []
+    except rules.PackError:
+        return []
+
+
 def _open_project(folder: Path) -> Project:
     from irona.contract import MissingInput
     if not Path(folder).is_dir():
@@ -84,14 +94,41 @@ def cmd_drc(args) -> int:
     from irona.drc import DRCEngine
 
     def engine():
+        from irona.rules import PackError
         pr = _open_project(args.project)
-        report = DRCEngine(_require(pr.pcb, ".kicad_pcb", pr.dir), min_clearance_mm=args.clearance,
-                           min_drill_mm=args.drill).run_drc()
+        if args.kicad:
+            return _kicad_drc(pr)
+        try:
+            report = DRCEngine(_require(pr.pcb, ".kicad_pcb", pr.dir), min_clearance_mm=args.clearance,
+                               min_drill_mm=args.drill).run_drc()
+        except PackError as e:
+            raise contract.MissingInput(str(e))
         findings = [contract.finding(v.get("item", ""), v["rule"], contract.bucket_for(v["severity"]), v["description"],
                                      at=v.get("location")) for v in report["violations"]]
         return findings, {k: v for k, v in report.items() if k != "violations"}
 
-    return contract.run("drc", args.project, engine, args.out)
+    return contract.run("drc", args.project, engine, args.out, packs=_packs_of(args.project))
+
+
+def _kicad_drc(pr):
+    """KiCad's DRC, plus a finding when the generated rules file is missing or out of date."""
+    from irona import contract, kicad_cli, rules
+    from irona.board import Board
+    from irona.rules import kicad_files
+
+    pcb = _require(pr.pcb, ".kicad_pcb", pr.dir)
+    findings, data = kicad_cli.drc(pcb)
+    try:
+        rs = rules.load(pr.dir, layers=len(Board(pcb).copper_layers))
+        stale = [f for f in kicad_files.check(pr.dir, rs)
+                 if f["code"] in ("RULES_NOT_BUILT", "RULES_STALE", "NO_PROJECT_FILE")]
+        for f in stale:
+            f["message"] = "KiCad checked without Irona's current rules: " + f["message"]
+        findings = stale + findings
+        data["packs"] = rs.pack_ids
+    except rules.PackError as e:
+        findings.insert(0, contract.finding("", "RULES_UNREADABLE", "needs_a_look", str(e)))
+    return findings, data
 
 
 def cmd_erc(args) -> int:
@@ -100,12 +137,54 @@ def cmd_erc(args) -> int:
 
     def engine():
         pr = _open_project(args.project)
+        if args.kicad:
+            from irona import kicad_cli
+            return kicad_cli.erc(_require(pr.sch, ".kicad_sch", pr.dir))
         report = ERCEngine(_require(pr.sch, ".kicad_sch", pr.dir), pr.netlist).run_erc()
         findings = [contract.finding(v.get("item", ""), v["rule"], contract.bucket_for(v["severity"]), v["description"])
                     for v in report["violations"] + report["warnings"]]
         return findings, {k: v for k, v in report.items() if k not in ("violations", "warnings")}
 
     return contract.run("erc", args.project, engine, args.out)
+
+
+def cmd_rules(args) -> int:
+    from irona import contract, rules
+    from irona.rules import kicad_files
+
+    if args.action == "list":
+        for pack_id, path in sorted(rules.available_packs(args.project if args.project and args.project.is_dir() else None).items()):
+            p = rules.load_pack(pack_id, args.project if args.project and args.project.is_dir() else None)
+            flag = "" if p.get("verified", True) else "  (unverified)"
+            print(f"{pack_id}@{p['version']}  {p['kind']:<9}  {p['name']}{flag}")
+        return 0
+
+    def engine():
+        pr = _open_project(args.project)
+        board = None
+        if pr.pcb:
+            from irona.board import Board
+            board = Board(pr.pcb)
+        try:
+            rs = rules.load(pr.dir, layers=len(board.copper_layers) if board else 2)
+        except rules.PackError as e:
+            raise contract.MissingInput(str(e))
+        if args.action == "build":
+            info = kicad_files.build(pr.dir, rs, dry=args.dry_run)
+            findings = [contract.finding(Path(info["dru"]).name, "RULES_WRITTEN", "suggested",
+                                         f"{'Would write' if args.dry_run else 'Wrote'} {info['rules']} rules from "
+                                         f"{', '.join(rs.pack_ids)}.")]
+            findings += [contract.finding(Path(info["pro"]).name, "PROJECT_TIGHTENED", "suggested",
+                                          f"{c['where']}: {c['from']} -> {c['to']} mm") for c in info["pro_changes"]]
+            if not info["pro"]:
+                findings.append(contract.finding("", "NO_PROJECT_FILE", "suggested",
+                                                 "No .kicad_pro: only the .kicad_dru was written. KiCad applies it once "
+                                                 "the board is opened as part of a project."))
+            return findings, {"rules": rs.summary(), **info}
+        return kicad_files.check(pr.dir, rs, board), {"rules": rs.summary()}
+
+    code = contract.run(f"rules {args.action}", args.project, engine, args.out, packs=_packs_of(args.project))
+    return code
 
 
 def cmd_versions(args) -> int:
@@ -161,15 +240,25 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("drc", help="design-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
     p.add_argument("project", type=Path)
-    p.add_argument("--clearance", type=float, default=0.2, help="minimum copper clearance, mm")
-    p.add_argument("--drill", type=float, default=0.3, help="minimum via drill, mm")
+    p.add_argument("--clearance", type=float, help="override the packs' minimum copper clearance, mm")
+    p.add_argument("--drill", type=float, help="override the packs' minimum via drill, mm")
+    p.add_argument("--kicad", action="store_true", help="run KiCad's own DRC (kicad-cli) against the generated rules")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_drc)
 
     p = sub.add_parser("erc", help="electrical-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
     p.add_argument("project", type=Path)
+    p.add_argument("--kicad", action="store_true", help="run KiCad's own ERC (kicad-cli) on every sheet")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_erc)
+
+    p = sub.add_parser("rules", help="rule packs: build writes .kicad_dru and tightens .kicad_pro; check compares "
+                                     "them and the board stack-up with the packs; list shows the packs")
+    p.add_argument("action", choices=["build", "check", "list"])
+    p.add_argument("project", type=Path, nargs="?")
+    p.add_argument("--dry-run", action="store_true", help="build: show what would be written")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_rules)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)

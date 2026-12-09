@@ -1,0 +1,205 @@
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.helpers import ProjectTestCase
+from tests.test_board import _board, _part
+
+from irona import rules
+from irona.drc import DRCEngine
+from irona.rules import kicad_files
+
+
+def _project_with(packs_toml: str = "", extra_packs: dict = None) -> Path:
+    d = Path(tempfile.mkdtemp(prefix="irona_rules_"))
+    (d / "rules" / "packs").mkdir(parents=True)
+    if packs_toml:
+        (d / "rules" / "project.toml").write_text(packs_toml)
+    for name, text in (extra_packs or {}).items():
+        (d / "rules" / "packs" / f"{name}.toml").write_text(text)
+    return d
+
+
+TIGHT_FAB = '''id = "tight-fab"
+version = "1"
+kind = "fab"
+source = "test"
+read = 2026-12-09
+[values.min_clearance_outer_mm]
+rule = "min"
+value = 0.25
+[values.max_copper_layers]
+rule = "max"
+value = 4
+[values.copper_oz]
+rule = "set"
+value = [1]
+'''
+
+
+class TestPacks(unittest.TestCase):
+    def test_builtin_packs_load_with_provenance(self):
+        for pack_id in rules.DEFAULT_PACKS:
+            p = rules.load_pack(pack_id)
+            self.assertTrue(p["source"] and p["read"], pack_id)
+            self.assertIn(p["kind"], rules.KINDS)
+
+    def test_ipc_pack_is_marked_unverified(self):
+        self.assertIs(rules.load_pack("ipc2221-class2")["verified"], False)
+
+    def test_merge_min_max_set(self):
+        d = _project_with('packs = ["pcbpower-india-standard", "tight-fab"]\n', {"tight-fab": TIGHT_FAB})
+        rs = rules.load(d)
+        self.assertEqual(rs.get("min_clearance_outer_mm"), 0.25)   # min: larger wins
+        self.assertEqual(rs.origin["min_clearance_outer_mm"], ["tight-fab"])
+        self.assertEqual(rs.get("max_copper_layers"), 4)           # max: smaller wins
+        self.assertEqual(rs.get("copper_oz"), [1])                 # set: intersection
+        self.assertEqual(rs.get("min_via_drill_mm"), 0.20)         # only one pack sets it
+
+    def test_copper_weight_and_layer_count_pick_values(self):
+        d = _project_with('packs = ["pcbpower-india-standard"]\ncopper_oz = 0.5\n')
+        self.assertEqual(rules.load(d).get("min_clearance_outer_mm"), 0.09)
+        self.assertEqual(rules.load(d).get("min_clearance_inner_mm"), 0.125)
+        self.assertEqual(rules.load(d, layers=8).get("min_hole_clearance_mm"), 0.25)
+        with self.assertRaises(rules.PackError):
+            rules.load(_project_with('packs = ["pcbpower-india-standard"]\ncopper_oz = 3\n'))
+
+    def test_unknown_pack(self):
+        with self.assertRaises(rules.PackError):
+            rules.load(_project_with('packs = ["no-such-pack"]\n'))
+
+    def test_ipc_spacing_by_voltage(self):
+        rs = rules.load()
+        self.assertEqual(rs.ipc_spacing(12, "B4"), 0.05)
+        self.assertEqual(rs.ipc_spacing(48, "B4"), 0.13)
+        self.assertEqual(rs.ipc_spacing(120, "B4"), 0.4)
+        self.assertAlmostEqual(rs.ipc_spacing(600, "B4"), 0.8 + 100 * 0.00305)
+        self.assertEqual(rs.clearance(True, 12), 0.15)   # fab minimum is larger at low voltage
+        self.assertEqual(rs.clearance(True, 120), 0.4)   # IPC is larger at 120 V
+
+    def test_voltage_between_opposite_rails(self):
+        d = _project_with('[net_voltage]\n"+15V" = 15\n"-15V" = -15\n"HV*" = 400\n')
+        rs = rules.load(d)
+        self.assertEqual(rs.voltage_between("+15V", "-15V"), 30)
+        self.assertEqual(rs.voltage_between("HV_BUS", "GND"), 400)
+        self.assertEqual(rs.voltage_between("SIG", "GND"), 0)
+
+    def test_emission_limits_come_from_emc_formulas(self):
+        emc = rules._emc_formulas()
+        rs = rules.load()
+        self.assertEqual(rs.emission_standard(), "cispr-class-b")
+        table = [(r["f_min_mhz"], r["f_max_mhz"], r["limit_dbuv_m"], r["distance_m"]) for r in rs.emission_table()]
+        self.assertEqual(table, [tuple(x) for x in emc.STANDARDS["cispr-class-b"]])
+        self.assertEqual(rs.emission_limit(100e6), 30.0)
+        self.assertAlmostEqual(rs.emission_limit(100e6, distance_m=3), 30.0 + 20 * 0.5228787, places=3)
+        self.assertIsNone(rs.emission_limit(5e9))
+
+
+class TestKiCadFiles(unittest.TestCase):
+    def setUp(self):
+        self.dir = _project_with('[net_voltage]\n"A" = 120\n')
+        shutil.copy(_board(_part("R1", 10, 10)), self.dir / "demo.kicad_pcb")
+        self.pro = self.dir / "demo.kicad_pro"
+        self.pro.write_text(json.dumps({
+            "board": {"design_settings": {"rules": {"min_clearance": 0.0, "min_hole_to_hole": 0.3}}},
+            "net_settings": {"classes": [{"name": "Default", "clearance": 0.1, "track_width": 0.2,
+                                          "via_diameter": 0.6, "via_drill": 0.3}],
+                             "netclass_patterns": []}}))
+
+    def test_dru_has_layer_and_voltage_rules(self):
+        text = kicad_files.render_dru(rules.load(self.dir))
+        self.assertIn('(rule "irona: copper clearance, outer"', text)
+        self.assertIn("(constraint clearance (min 0.15mm))", text)
+        self.assertIn("A.NetName == 'A' || B.NetName == 'A'", text)
+        self.assertIn("(constraint clearance (min 0.4mm))", text)
+        self.assertNotIn(", inner", text)  # two-layer board
+
+    def test_build_tightens_but_never_loosens(self):
+        rs = rules.load(self.dir)
+        info = kicad_files.build(self.dir, rs)
+        data = json.loads(self.pro.read_text())
+        r = data["board"]["design_settings"]["rules"]
+        self.assertEqual(r["min_clearance"], 0.15)          # raised from 0
+        self.assertEqual(r["min_hole_to_hole"], 0.3)        # stricter than the pack's 0.15: kept
+        cls = data["net_settings"]["classes"][0]
+        self.assertEqual((cls["clearance"], cls["track_width"]), (0.15, 0.2))
+        self.assertTrue((self.dir / "demo.kicad_pro.bak").exists())
+        self.assertTrue(Path(info["dru"]).exists())
+
+    def test_check_finds_missing_then_stale_rules(self):
+        codes = lambda: {f["code"] for f in kicad_files.check(self.dir, rules.load(self.dir))}  # noqa: E731
+        self.assertIn("RULES_NOT_BUILT", codes())
+        self.assertIn("PROJECT_LOOSER_THAN_PACK", codes())
+        kicad_files.build(self.dir, rules.load(self.dir))
+        self.assertFalse(codes() & {"RULES_NOT_BUILT", "RULES_STALE", "PROJECT_LOOSER_THAN_PACK"})
+        (self.dir / "rules" / "project.toml").write_text('[net_voltage]\n"A" = 400\n')
+        self.assertIn("RULES_STALE", codes())
+
+
+class TestDRCUsesPacks(unittest.TestCase):
+    def _two_nets(self, gap_mm: float) -> Path:
+        # Two parallel tracks on nets A and B, `gap_mm` apart edge to edge (0.2 mm wide).
+        y2 = 5 + 0.2 + gap_mm
+        body = (f'\t(segment (start 2 5) (end 20 5) (width 0.2) (layer "F.Cu") (net "A"))\n'
+                f'\t(segment (start 2 {y2}) (end 20 {y2}) (width 0.2) (layer "F.Cu") (net "B"))\n')
+        return _board(body)
+
+    def test_net_voltage_raises_clearance(self):
+        board = self._two_nets(0.3)
+        self.assertEqual(DRCEngine(board).run_drc()["error_count"], 0)
+        (board.parent / "rules").mkdir()
+        (board.parent / "rules" / "project.toml").write_text('[net_voltage]\n"A" = 120\n')
+        r = DRCEngine(board).run_drc()
+        self.assertEqual([v["rule"] for v in r["violations"]], ["TRACK_TO_TRACK_CLEARANCE"])
+        self.assertIn("0.40mm", r["violations"][0]["description"])
+
+    def test_override_is_reported(self):
+        r = DRCEngine(self._two_nets(0.3), min_clearance_mm=0.5).run_drc()
+        self.assertEqual(r["overrides"], {"min_clearance_mm": 0.5})
+        self.assertEqual(r["error_count"], 1)
+
+    def test_stricter_net_class_wins(self):
+        board = self._two_nets(0.3)
+        (board.parent / "b.kicad_pro").write_text(json.dumps({"net_settings": {
+            "classes": [{"name": "Default", "clearance": 0.15}, {"name": "Wide", "clearance": 0.5}],
+            "netclass_patterns": [{"netclass": "Wide", "pattern": "B"}]}}))
+        self.assertEqual(DRCEngine(board).run_drc()["error_count"], 1)
+
+
+class TestRulesCommand(ProjectTestCase):
+    def _run(self, *argv):
+        from irona.cli import main
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(list(argv))
+        return code, [json.loads(x) for x in out.getvalue().splitlines() if x.strip()]
+
+    def test_build_then_check(self):
+        code, findings = self._run("rules", "check", str(self.project_dir))
+        self.assertEqual(code, 0)
+        self.assertIn("RULES_NOT_BUILT", {f["code"] for f in findings})
+        code, findings = self._run("rules", "build", str(self.project_dir))
+        self.assertEqual(code, 0)
+        self.assertTrue(any(f["code"] == "RULES_WRITTEN" for f in findings))
+        self.assertTrue(list(self.project_dir.glob("*.kicad_dru")))
+        code, findings = self._run("rules", "check", str(self.project_dir))
+        self.assertNotIn("RULES_NOT_BUILT", {f["code"] for f in findings})
+
+
+@unittest.skipUnless(__import__("irona.docs", fromlist=["find_kicad_cli"]).find_kicad_cli(), "kicad-cli not installed")
+class TestKiCadDRC(ProjectTestCase):
+    def test_kicad_drc_findings(self):
+        from irona import kicad_cli
+        findings, data = kicad_cli.drc(self.pcb)
+        self.assertEqual(data["unconnected_items"], 0)
+        self.assertFalse([f for f in findings if f["code"] == "KICAD_CLEARANCE"])
+        for f in findings:
+            self.assertTrue(f["code"].startswith("KICAD_"))
+
+
+if __name__ == "__main__":
+    unittest.main()

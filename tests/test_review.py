@@ -31,3 +31,6 @@ class TestCircuitReview(ProjectTestCase):
         self.assertEqual(r["findings_count"]["total"], len(r["findings"]))
         self.assertTrue((out / "circuit_review.md").exists())
         self.assertTrue((out / "schematic_analysis.json").exists())
+        # standard and IPC class come from the rule packs, not the analyzers' FCC default
+        self.assertEqual((r["emc_standard"], r["ipc_class"]), ("cispr-class-b", 2))
+        self.assertIsNone(r["emc_error"])

@@ -204,12 +204,17 @@ class SIPIReviewer:
         score = 100
 
         # 1. Electrical Clearance Verification
+        # The DRC already applies the fab minimum and IPC-2221 Table 6-1 spacing for each net's voltage.
         min_clearance = self.drc_engine.min_clearance_mm
-        if min_clearance >= 0.20:
-            findings.append(f"✅ Conductor clearance ({min_clearance:.2f}mm / 200μm) exceeds IPC-2221 Table 6-1 Class B2 coated requirement (0.13mm for <= 30V).")
+        clearance_rules = ("TRACK_TO_TRACK_CLEARANCE", "TRACK_TO_PAD_CLEARANCE", "PAD_TO_PAD_CLEARANCE", "TRACK_TO_VIA_CLEARANCE")
+        clearance_errors = [v for v in self.drc_report["violations"] if v["rule"] in clearance_rules]
+        ipc_packs = [p for p in self.drc_engine.rules.pack_ids if p.startswith("ipc")]
+        basis = f"fab minimum {min_clearance:.2f}mm" + (f" and {ipc_packs[0]} spacing by net voltage" if ipc_packs else "")
+        if not clearance_errors:
+            findings.append(f"✅ All copper clearances meet the rule packs ({basis}).")
         else:
             score -= 20
-            findings.append(f"❌ Conductor clearance ({min_clearance:.2f}mm) violates IPC-2221 Table 6-1 minimum spacing (0.13mm).")
+            findings.append(f"❌ {len(clearance_errors)} copper clearance violation(s) against the rule packs ({basis}); see the DRC.")
 
         # 2. Conductor Current Carrying Capacity (IPC-2152)
         pi = (self.physics_report or {}).get("power_integrity", {})
@@ -235,7 +240,7 @@ class SIPIReviewer:
         return {
             "name": "IPC-2221 Generic Design & Thermal Standards",
             "score": max(0, score),
-            "ipc_2221_clearance_compliant": (min_clearance >= 0.13),
+            "ipc_2221_clearance_compliant": not clearance_errors,
             "max_current_density_A_mm2": max_j,
             "max_dc_voltage_drop_mv": max_vdrop,
             "findings": findings
@@ -265,12 +270,13 @@ class SIPIReviewer:
             findings.append(f"⚠️ High aspect ratio ({aspect_ratio:.1f}:1 > 8:1). May require advanced plating processes at fab house.")
 
         # Board edge clearance
-        edge_clearance = self.drc_engine.min_edge_clearance_mm
-        if edge_clearance >= 0.30:
-            findings.append(f"✅ Board edge mechanical clearance ({edge_clearance:.2f}mm) complies with IPC-2222 routed contour guidelines.")
+        edge_clearance = self.drc_engine.min_edge_clearance.get("outer") or 0.0
+        edge_errors = [v for v in self.drc_report["violations"] if v["rule"] == "BOARD_EDGE_CLEARANCE"]
+        if not edge_errors:
+            findings.append(f"✅ All copper is at least {edge_clearance:.2f}mm (the packs' minimum) from the board edge.")
         else:
             score -= 15
-            findings.append(f"⚠️ Board edge clearance ({edge_clearance:.2f}mm) is tight. Ensure components are >= 0.50mm from routed edges.")
+            findings.append(f"⚠️ {len(edge_errors)} copper item(s) closer to the board edge than the packs' {edge_clearance:.2f}mm.")
 
         return {
             "name": "IPC-2222 Rigid Printed Board Standards",
