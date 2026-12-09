@@ -6,7 +6,7 @@ from irona.sipi_review import SIPIReviewer
 
 class TestSIPIReview(ProjectTestCase):
     def test_categories_and_score(self):
-        r = SIPIReviewer(self.pcb, self.sch, self.netlist).generate_review_report()
+        r = SIPIReviewer(self.pcb, self.sch, self.circuit).generate_review_report()
         self.assertEqual(len(r["categories"]), 6)
         names = " ".join(c["name"] for c in r["categories"])
         for key in ("IPC-2221", "IPC-2222", "IPC-6012", "Hot Loop"):

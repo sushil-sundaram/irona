@@ -59,7 +59,7 @@ def cmd_check(args) -> int:
     pr = Project(args.project)
     result = {
         "drc": DRCEngine(pr.pcb).run_drc() if pr.pcb else None,
-        "erc": ERCEngine(pr.sch, pr.netlist).run_erc() if pr.sch else None,
+        "erc": ERCEngine(pr.sch, pr.circuit).run_erc() if pr.sch else None,
     }
     print(json.dumps(result, indent=2))
     failed = any(r and r.get("error_count", 0) for r in result.values())
@@ -140,7 +140,7 @@ def cmd_erc(args) -> int:
         if args.kicad:
             from irona import kicad_cli
             return kicad_cli.erc(_require(pr.sch, ".kicad_sch", pr.dir))
-        report = ERCEngine(_require(pr.sch, ".kicad_sch", pr.dir), pr.netlist).run_erc()
+        report = ERCEngine(_require(pr.sch, ".kicad_sch", pr.dir), pr.circuit).run_erc()
         findings = [contract.finding(v.get("item", ""), v["rule"], contract.bucket_for(v["severity"]), v["description"])
                     for v in report["violations"] + report["warnings"]]
         return findings, {k: v for k, v in report.items() if k not in ("violations", "warnings")}
@@ -187,6 +187,35 @@ def cmd_rules(args) -> int:
     return code
 
 
+def cmd_circuit(args) -> int:
+    """irona circuit export: write circuit.json from KiCad's netlist of the schematic."""
+    from irona import circuit, contract
+
+    def engine():
+        pr = _open_project(args.project)
+        sch = _require(pr.sch, ".kicad_sch", pr.dir)
+        data = circuit.export(sch)
+        problems = circuit.check(data)
+        target = pr.dir / circuit.CIRCUIT_FILE
+        findings = [contract.finding(sch.name, "CIRCUIT_UNUSABLE", "your_call", p) for p in problems]
+        if problems and not args.force:
+            findings.append(contract.finding(circuit.CIRCUIT_FILE, "CIRCUIT_NOT_WRITTEN", "your_call",
+                                             "circuit.json was not written; fix the schematic or pass --force."))
+        elif not args.dry_run:
+            circuit.write(data, target)
+            findings.append(contract.finding(circuit.CIRCUIT_FILE, "CIRCUIT_WRITTEN", "suggested",
+                                             f"Wrote {len(data['components'])} parts, {len(data['nets'])} nets, "
+                                             f"{len(data['power_flags'])} power-flagged net(s)."))
+        legacy = sorted(pr.dir.glob("*_netlist.json"))
+        if legacy:
+            findings.append(contract.finding(legacy[0].name, "LEGACY_NETLIST", "suggested",
+                                             f"{legacy[0].name} is no longer read once circuit.json exists; delete it."))
+        return findings, {"path": str(target), "components": len(data["components"]), "nets": len(data["nets"]),
+                          "power_flags": data["power_flags"], "sheets_with_notes": sorted(data["notes"])}
+
+    return contract.run(f"circuit {args.action}", args.project, engine, args.out)
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -199,7 +228,7 @@ def cmd_review(args) -> int:
 
     pr = Project(args.project)
     result = {
-        "sipi": SIPIReviewer(pr.pcb, pr.sch, pr.netlist, pr.load_sim_inputs()).generate_review_report() if pr.pcb else None,
+        "sipi": SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report() if pr.pcb else None,
         "circuit": CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review") if pr.sch and pr.pcb else None,
     }
     print(json.dumps(result, indent=2, default=str))
@@ -259,6 +288,15 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="build: show what would be written")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_rules)
+
+    p = sub.add_parser("circuit", help="export writes circuit.json (parts, nets, power flags, sheet notes) from "
+                                       "KiCad's netlist of the schematic")
+    p.add_argument("action", choices=["export"])
+    p.add_argument("project", type=Path)
+    p.add_argument("--dry-run", action="store_true", help="check the export without writing circuit.json")
+    p.add_argument("--force", action="store_true", help="write circuit.json even when the export looks broken")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_circuit)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)

@@ -80,6 +80,7 @@ python3 -m irona check  PROJECT [--check]
 python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out FILE]
 python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
+python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
 python3 -m irona review PROJECT
 python3 -m irona docs   PROJECT [--out DIR]
@@ -91,6 +92,10 @@ python3 -m irona mcp    [--project PROJECT]
 `drc` and `erc` follow Irona's command contract: one JSON finding per line (`ref`, `code`, `bucket`, `message`, `fixable`), where `bucket` is `your_call` (blocks approval), `suggested` (advisory) or `needs_a_look` (crash or out of scope). They exit 0 when the check ran, even if it found errors; 1 when it crashed; 10 when a required input or tool is missing. `--out FILE` also writes a result file with the counts, a digest of the project's input files and the engine's report. `versions` prints the versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona (`null` when not found).
 
 `drc --kicad` and `erc --kicad` run KiCad's own checks (`kicad-cli`, native or the `org.kicad.KiCad` Flatpak) and report them in the same format; `drc --kicad` also says when the generated rules file is missing or out of date.
+
+### circuit.json
+
+`circuit export` writes `circuit.json` next to the schematic from KiCad's own netlist: every part (reference, value, footprint, symbol, pins and their nets, pin names and types), every net with its pins, the nets that carry a PWR_FLAG, and the free text on each sheet. ERC, the design review, the PDF report's BOM and the MCP tools read parts and nets from it. It needs `kicad-cli`, and it refuses to write when the export looks broken (for example when the schematic's symbols are missing and pins come out as `Pad??`). An older `<project>_netlist.json` is still read when there is no `circuit.json`.
 
 ### Rule packs
 

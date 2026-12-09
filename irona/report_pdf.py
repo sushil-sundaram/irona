@@ -331,27 +331,26 @@ class DesignReportPDF:
         sim_inputs = pr.load_sim_inputs()
         if pr.pcb:
             attempt("drc", lambda: DRCEngine(pr.pcb).run_drc())
-            attempt("sipi", lambda: SIPIReviewer(pr.pcb, pr.sch, pr.netlist, sim_inputs).generate_review_report())
+            attempt("sipi", lambda: SIPIReviewer(pr.pcb, pr.sch, pr.circuit, sim_inputs).generate_review_report())
             if sim_inputs and sim_inputs.get("load_currents_A"):
                 attempt("sim", lambda: BoardSimulator(pr.pcb, ambient_temp_c=sim_inputs.get("ambient_temp_c", 25.0), **sim_inputs.get("limits", {})).evaluate(
                     sim_inputs.get("load_currents_A"), sim_inputs.get("power_dissipation_W")))
         if pr.sch:
-            attempt("erc", lambda: ERCEngine(pr.sch, pr.netlist).run_erc())
+            attempt("erc", lambda: ERCEngine(pr.sch, pr.circuit).run_erc())
         if pr.sch and pr.pcb:
             attempt("circuit", lambda: CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review"))
         data["bom"] = self._bom()
         return data
 
     def _bom(self) -> List[List[str]]:
-        """Grouped BOM rows [refs, value, footprint, qty] from the netlist JSON or the board."""
+        """Grouped BOM rows [refs, value, footprint, qty] from circuit.json or the board."""
         parts: List[Tuple[str, str, str]] = []
-        nl = self.project.netlist
-        if nl:
-            try:
-                for c in json.loads(nl.read_text(encoding="utf-8")).get("components", []):
-                    parts.append((c.get("ref", "?"), c.get("value", ""), c.get("footprint", "")))
-            except (OSError, ValueError):
-                parts = []
+        try:
+            circuit = self.project.load_circuit()
+        except (OSError, ValueError):
+            circuit = None
+        for c in (circuit or {}).get("components", []):
+            parts.append((c.get("ref", "?"), c.get("value", ""), c.get("footprint", "")))
         if not parts and self.project.pcb:
             from irona.docs import read_board_footprints
             parts = [(fp["ref"], fp["value"], fp["footprint"]) for fp in read_board_footprints(self.project.pcb)]

@@ -50,7 +50,7 @@ class Dialog(IronaDialog):
 
         def work():
             drc = DRCEngine(pr.pcb, min_clearance_mm=clearance, min_drill_mm=drill).run_drc()
-            erc = ERCEngine(pr.sch, pr.netlist).run_erc() if pr.sch else None
+            erc = ERCEngine(pr.sch, pr.circuit).run_erc() if pr.sch else None
             return drc, erc
 
         self.run_async(work, self.show_results, "Checking…")

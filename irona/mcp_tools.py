@@ -86,7 +86,7 @@ def _rule_check(ws: Workspace, args: Dict[str, Any]):
     from irona.erc import ERCEngine
     pr = ws.project(args.get("project"))
     drc = DRCEngine(pr.pcb).run_drc() if pr.pcb else None
-    erc = ERCEngine(pr.sch, pr.netlist).run_erc() if pr.sch else None
+    erc = ERCEngine(pr.sch, pr.circuit).run_erc() if pr.sch else None
     return {
         "drc": drc and {"error_count": drc["error_count"], "violations": drc["violations"]},
         "erc": erc and {"error_count": erc["error_count"], "warning_count": erc["warning_count"],
@@ -100,7 +100,7 @@ def _design_review(ws: Workspace, args: Dict[str, Any]):
     pr = ws.project(args.get("project"))
     out: Dict[str, Any] = {}
     if pr.pcb:
-        r = SIPIReviewer(pr.pcb, pr.sch, pr.netlist, pr.load_sim_inputs()).generate_review_report()
+        r = SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report()
         out["sipi"] = {k: r.get(k) for k in ("overall_score", "letter_grade", "critical_findings", "warning_findings")}
     if pr.sch and pr.pcb:
         c = CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review")

@@ -9,7 +9,8 @@ SIM_INPUTS_FILENAME = "irona-sim.json"
 
 
 class Project:
-    """A KiCad project directory: schematic, board, optional netlist JSON and Irona output folder."""
+    """A KiCad project directory: schematic, board, its circuit.json (or an old `_netlist.json`) and Irona's
+    output folder."""
 
     def __init__(self, project_dir: Path):
         self.dir = Path(project_dir).resolve()
@@ -18,7 +19,14 @@ class Project:
         self.name = self.dir.name
         self.sch = self._find(".kicad_sch")
         self.pcb = self._find(".kicad_pcb")
-        self.netlist = self._find("_netlist.json")
+        from irona.circuit import CIRCUIT_FILE
+        circuit = self.dir / CIRCUIT_FILE
+        self.circuit = circuit if circuit.exists() else self._find("_netlist.json")  # legacy file, read converted
+
+    def load_circuit(self):
+        """circuit.json data, or None when the project has none."""
+        from irona import circuit
+        return circuit.read(self.circuit)
 
     @classmethod
     def from_board(cls, board_file: Path) -> "Project":
