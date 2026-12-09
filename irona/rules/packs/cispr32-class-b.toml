@@ -1,0 +1,17 @@
+# CISPR 32 (EN 55032) class B emission limits.
+#
+# The limit lines are not copied here: they are read from the tables in irona/happy/emc_formulas.py
+# (`standard_key`), so the design review, SimCraft and this pack use one source. Those tables hold the radiated
+# quasi-peak limits from 30 MHz to 1 GHz at 10 m; conducted and above-1 GHz limits are not in them yet.
+
+id = "cispr32-class-b"
+name = "CISPR 32 / EN 55032, class B"
+version = "1"
+kind = "emissions"
+source = "irona/happy/emc_formulas.py: CISPR_CLASS_B_RADIATED"
+read = 2026-12-09
+
+[values.emissions]
+rule = "max"
+standard_key = "cispr-class-b"
+ref = "Radiated emission limits, class B"

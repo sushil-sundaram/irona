@@ -148,7 +148,7 @@ EngineFn = Callable[[], Tuple[List[Dict[str, Any]], Any]]
 
 
 def run(command: str, project_dir: Optional[Path], engine: EngineFn, out: Optional[str] = None,
-        versions: Optional[Dict[str, Optional[str]]] = None, stdout=None) -> int:
+        versions: Optional[Dict[str, Optional[str]]] = None, stdout=None, packs: Optional[List[str]] = None) -> int:
     """Runs `engine()` -> (findings, data), prints the findings as JSON lines, writes --out, returns the exit code."""
     stdout = stdout or sys.stdout
     try:
@@ -165,7 +165,7 @@ def run(command: str, project_dir: Optional[Path], engine: EngineFn, out: Option
         stdout.write(json.dumps(f, ensure_ascii=False) + "\n")
     stdout.flush()
     if out:
-        doc = result(command, Path(project_dir) if project_dir else None, status, findings, data, versions)
+        doc = result(command, Path(project_dir) if project_dir else None, status, findings, data, versions, packs)
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
     return code

@@ -20,7 +20,7 @@ The plugin dialogs use the [Dracula](https://draculatheme.com) colour palette.
 ## Requirements
 
 - KiCad 9.0 or 10.0 (native or Flatpak) for the plugins
-- Python 3.10 or later for the CLI; no third-party packages are required
+- Python 3.11 or later for the CLI; no third-party packages are required
 - `kicad-cli` for Gerber, drill and schematic PDF export. It is found on `PATH`, inside the KiCad Flatpak, or via `flatpak run`. Without it those outputs are reported as skipped.
 
 ## Installation
@@ -77,8 +77,9 @@ Availability, pricing and datasheet details come from the client's web search at
 ```bash
 python3 -m irona sim    PROJECT [--current NET=A ...] [--power REF=W ...] [--ambient C] [--save] [--check]
 python3 -m irona check  PROJECT [--check]
-python3 -m irona drc    PROJECT [--clearance MM] [--drill MM] [--out FILE]
-python3 -m irona erc    PROJECT [--out FILE]
+python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out FILE]
+python3 -m irona erc    PROJECT [--kicad] [--out FILE]
+python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona versions
 python3 -m irona review PROJECT
 python3 -m irona docs   PROJECT [--out DIR]
@@ -88,6 +89,33 @@ python3 -m irona mcp    [--project PROJECT]
 `sim`, `check`, `review` and `docs` print JSON. With `--check`, the command exits with status 1 when a limit is exceeded or an error is found, which makes it suitable as a CI gate. When `sim` is run without inputs it uses those saved in `irona-sim.json`.
 
 `drc` and `erc` follow Irona's command contract: one JSON finding per line (`ref`, `code`, `bucket`, `message`, `fixable`), where `bucket` is `your_call` (blocks approval), `suggested` (advisory) or `needs_a_look` (crash or out of scope). They exit 0 when the check ran, even if it found errors; 1 when it crashed; 10 when a required input or tool is missing. `--out FILE` also writes a result file with the counts, a digest of the project's input files and the engine's report. `versions` prints the versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona (`null` when not found).
+
+`drc --kicad` and `erc --kicad` run KiCad's own checks (`kicad-cli`, native or the `org.kicad.KiCad` Flatpak) and report them in the same format; `drc --kicad` also says when the generated rules file is missing or out of date.
+
+### Rule packs
+
+Design limits come from rule packs: TOML files in `irona/rules/packs/`, each with its source document, the date it was read, and a reference per value. The defaults are:
+
+| Pack | Kind | Source |
+|---|---|---|
+| `pcbpower-india-standard` | fab | PCB Power technical capabilities page (read 2026-12-09) |
+| `ipc2221-class2` | ipc | IPC-2221B Table 6-1 conductor spacing by voltage, from a published reproduction; marked unverified until checked against the standard |
+| `cispr32-class-b` | emissions | CISPR 32 Class B radiated limits (30 MHz–1 GHz), read from `irona/happy/emc_formulas.py` |
+
+A project chooses packs and sets its own facts in `rules/project.toml`:
+
+```toml
+packs = ["pcbpower-india-standard", "ipc2221-class2", "cispr32-class-b"]
+copper_oz = 1               # picks the fab's values for this copper weight
+outer_column = "B4"         # IPC-2221 column for outer layers (B4: coated); inner layers use B1
+[net_voltage]
+VIN = 48
+"HV*" = 400                 # wildcards allowed; nets not listed count as 0 V
+```
+
+Packs in `<project>/rules/packs/` override built-in ones of the same name. When packs are combined, a minimum takes the larger value, a maximum the smaller, and a set the intersection. Copper clearance between two nets is the largest of the fab minimum, the IPC spacing for the voltage between them, and the net class in the `.kicad_pro`.
+
+`rules build` writes `<project>.kicad_dru` (layer minimums plus a clearance rule for each voltage band) and raises, never lowers, the board minimums and net classes in the `.kicad_pro`; it keeps `.bak` copies of files it replaces. `rules check` reports when the rules file is missing or stale, when the `.kicad_pro` is looser than the packs, and when the board breaks a fab limit such as layer count or thickness. Irona's `drc`, the Rule Check plugin, the design review and the EMC analysis all use the same packs; a clearance or drill typed into the plugin, or passed with `--clearance` / `--drill`, is reported as an override.
 
 Example using the bundled sample project:
 

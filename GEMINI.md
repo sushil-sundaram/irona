@@ -4,7 +4,7 @@ Irona is a set of four KiCad action plugins plus a CLI for analysing and documen
 person designed. It does **not** generate schematics or layouts, and has no LLM component of its own: the MCP
 server (`irona/mcp_server.py`, tools in `irona/mcp_tools.py`) lets an MCP client ask about an existing design.
 
-- Core library: `irona/` (standard library only). Plugins: `plugins/irona_{simulator,rule_check,design_review,docs}/`.
+- Core library: `irona/` (standard library only, Python 3.11+). Design limits come from TOML rule packs in `irona/rules/packs/`, chosen per project in `rules/project.toml`; `irona rules build` writes the `.kicad_dru`. Do not hard-code clearances. Plugins: `plugins/irona_{simulator,rule_check,design_review,docs}/`.
 - Boards are read once by `irona/board.py` (S-expression parser); DRC, simulator and SI/PI review share it.
 - Each plugin is a thin `__init__.py` (finds `irona/`, registers via `irona.kicad_ui.register_plugin`) and a `dialog.py`
   built on `irona.kicad_ui.IronaDialog` (Dracula palette from `irona/theme.py`).

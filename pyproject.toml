@@ -8,7 +8,7 @@ version = "2.0.0"
 description = "KiCad plugins and CLI: board simulation, DRC/ERC, design review, documentation and an MCP server"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # tomllib (rule packs)
 dependencies = []  # standard library only; kicad-cli is used for Gerbers/drill/schematic PDF when present
 
 [project.scripts]
@@ -18,4 +18,4 @@ irona = "irona.cli:main"
 include = ["irona*"]
 
 [tool.setuptools.package-data]
-irona = ["happy/*.md", "happy/**/*.md"]
+irona = ["happy/*.md", "happy/**/*.md", "rules/packs/*.toml"]

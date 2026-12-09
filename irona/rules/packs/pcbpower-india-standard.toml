@@ -1,0 +1,117 @@
+# PCB Power (India) rigid PCB manufacturing limits.
+#
+# Every value is copied from the source page as printed (mm). The page has no date or version and no
+# separate "standard" vs "advanced" tier; "standard" here means the limits it lists for rigid boards.
+# Drill and annular-ring figures are tool (drilled) sizes, which is what KiCad's hole size means.
+# Re-read the page and bump `version` when it changes.
+
+id = "pcbpower-india-standard"
+name = "PCB Power (India), rigid PCB"
+version = "2026.12.09"
+kind = "fab"
+source = "https://www.pcbpower.com/technology/technical-capabilities-rigid-pcb"
+read = 2026-12-09
+
+# `rule`: min = the larger value wins when packs merge, max = the smaller wins, set = intersection.
+# `by_copper_oz`: the value depends on the starting copper weight (rules/project.toml `copper_oz`).
+# `by_layers`: the value applies up to that many copper layers.
+
+[values.min_track_width_outer_mm]
+rule = "min"
+by_copper_oz = { "0.5" = 0.09, "1" = 0.15, "2" = 0.175 }
+ref = "Circuit Layers: Minimum Track Width (0.5 oz outer; 1 oz; 2 oz)"
+
+[values.min_track_width_inner_mm]
+rule = "min"
+by_copper_oz = { "0.5" = 0.125, "1" = 0.15, "2" = 0.175 }
+ref = "Circuit Layers: Minimum Track Width (0.5 oz inner; 1 oz; 2 oz)"
+
+[values.min_clearance_outer_mm]
+rule = "min"
+by_copper_oz = { "0.5" = 0.09, "1" = 0.15, "2" = 0.20 }
+ref = "Circuit Layers: Minimum Spacing (0.5 oz outer; 1 oz; 2 oz)"
+
+[values.min_clearance_inner_mm]
+rule = "min"
+by_copper_oz = { "0.5" = 0.125, "1" = 0.15, "2" = 0.20 }
+ref = "Circuit Layers: Minimum Spacing (0.5 oz inner; 1 oz; 2 oz)"
+
+[values.min_via_drill_mm]
+rule = "min"
+value = 0.20
+ref = "Drilling: Minimum Via Tool Size (finished hole 0.10)"
+
+[values.min_via_diameter_outer_mm]
+rule = "min"
+value = 0.40
+ref = "Drilling: Minimum Via Pad Size, Outer Layers"
+
+[values.min_via_diameter_inner_mm]
+rule = "min"
+value = 0.45
+ref = "Drilling: Minimum Via Pad Size, Inner Layers"
+
+[values.min_annular_ring_outer_mm]
+rule = "min"
+value = 0.10
+ref = "Drilling: Minimum Annular Ring for Outer Layer (Tool Sizes)"
+
+[values.min_annular_ring_inner_mm]
+rule = "min"
+value = 0.125
+ref = "Drilling: Minimum Annular Ring for Inner Layer (Tool Sizes)"
+
+[values.min_hole_to_hole_mm]
+rule = "min"
+value = 0.15
+ref = "Drilling: Drill to Drill Clearance (Tool Size)"
+
+[values.min_hole_clearance_mm]
+rule = "min"
+by_layers = { "6" = 0.20, "24" = 0.25 }
+ref = "Drilling: Drill to Track Clearance for Inner Layers (Upto 6 Layer; >6 Layer). Outer layers: not stated"
+
+[values.min_edge_clearance_outer_mm]
+rule = "min"
+value = 0.20
+ref = "Copper Clearance from PCB Edge: For Routing, Outer Layer (scoring: 0.40)"
+
+[values.min_edge_clearance_inner_mm]
+rule = "min"
+value = 0.25
+ref = "Copper Clearance from PCB Edge: For Routing, Inner Layer (scoring: 0.45)"
+
+[values.min_solder_mask_web_mm]
+rule = "min"
+value = 0.08
+ref = "Solder Mask: Minimum Soldermask Web Width Between Pads (green and blue; other colours 0.120)"
+
+[values.min_silk_line_width_mm]
+rule = "min"
+value = 0.10
+ref = "Legend: Legend Line Width"
+
+[values.min_silk_text_height_mm]
+rule = "min"
+value = 1.00
+ref = "Legend: Minimum Character Height"
+
+[values.max_copper_layers]
+rule = "max"
+value = 24
+ref = "Maximum No. of Layers"
+
+[values.max_board_thickness_mm]
+rule = "max"
+value = 3.20
+ref = "Maximum Board Thickness"
+
+[values.min_board_thickness_mm]
+rule = "min"
+value = 0.20
+ref = "Minimum Finished Board Thickness (No HAL / Masking)"
+
+[values.copper_oz]
+rule = "set"
+value = [0.5, 1, 2]
+ref = "Copper weights with published track/space limits (outer copper up to 3 oz, inner up to 2 oz)"
