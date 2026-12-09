@@ -15,6 +15,7 @@
 | §2.3 Assistant removal | **Done**. |
 | §3 rule packs | **Done** (2026-12-09), in TOML rather than YAML (KiCad's Python has `tomllib` but no PyYAML). See notes under §3. |
 | §4 `circuit.json` | **Done** (2026-12-09): `irona circuit export`, every reader switched, samples converted. Model format decided: TOML. The generator is not started. |
+| §11 step 5 spikes | **Mostly done** (2026-12-09): schematic round trip passed, SimCraft thermal comparison failed its criterion, SimCraft EMI sized from its guide (not run). Freerouting and KiBot ran; kipy connected but its board edits were not reached. See "Spike results" at the end. |
 | §5 onward | Not started. SimCraft limit line (§3) waits for §7. |
 
 ## 1. Fixes made earlier and then reverted
@@ -224,3 +225,85 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 5.  Spikes: Freerouting round trip, schematic round trip, kipy in Flatpak, SimCraft thermal, KiBot, SimCraft EMI.
 6.  Then generator, placement, routing, simulation, docs, plugin — each with tests on the samples in
     `projects/` plus one two-layer routing sample.
+
+## 12. Spike results (2026-12-09)
+
+**Schematic round trip: passed.** Tested with kicad-cli 10.0.8 on `tests/data/flag_demo.kicad_sch` (resave =
+`kicad-cli sch upgrade --force`, which is a headless stand-in for "open and save in KiCad").
+*   KiCad rewrites a hand-written sheet entirely (tabs, one element per line, `(property ...)` blocks expanded), but
+    the netlist from before and after is identical. Resaving a KiCad-written file again is byte-identical, so the
+    generator should write KiCad's own layout from the start; then Irona's edits show as small diffs.
+*   In-place text edits (prototype: `docs/spikes/sch_edit_prototype.py`) of a KiCad-written sheet: set value, set
+    footprint, add a part by cloning a placed symbol, and connect a pin by adding a label at the pin's position all
+    produced the right netlist (`R2` on `/VIN` and `/SENSE`) and a 1–2 line diff for property edits.
+*   For the resave to be a no-op, inserted items must go where KiCad writes them: labels come before placed
+    symbols, each item type is ordered by uuid, and numbers are written as `120`, not `120.0`.
+*   ERC on the generated sheet: endpoints must be on the 1.27 mm grid (my 96.19 mm label was flagged off-grid), and
+    symbols must be embedded in `lib_symbols` or ERC reports `lib_symbol_mismatch`.
+
+**SimCraft thermal vs Irona's lumped estimate: failed the ±10 % criterion.** `buck_12v_3v3`, U1 = 0.35 W, h = 15 W/(m²·K)
+on all faces (Irona's own assumption), mesh 0.8 mm, solve 0.2 s.
+*   Irona: 6.6 K rise (31.6 °C at 25 °C ambient). SimCraft: 76.3 K rise (101.3 °C at 25 °C, 141.3 °C at 65 °C; the
+    rise does not change with ambient, as expected for a linear model). With h = 10: 86 K.
+*   Cause: the sample has 5.5 % top copper and no plane, so heat cannot spread. Irona's model spreads the power over
+    the whole board area and multiplies by a hotspot factor of 1.35; it has no conduction at all.
+*   Consequence: Irona's `thermal` number is only meaningful for boards with planes. The acceptance test needs a
+    reference board with real copper (planes under the hot part), and the quick estimate should say it ignores
+    conduction. Not decided: whether to keep the estimate or move straight to SimCraft when it is reachable.
+
+**SimCraft EMI: sized from its guide, not run.** SimCraft already has full-wave FDTD with an absorbing boundary, a
+near-to-far-field transform, and field strength at 3 m and 10 m with the margin to FCC Part 15 class B and CISPR 32
+class B. Limits that shape `sim emi`: one frequency per run (a sweep needs many runs); free-space result, no ground
+plane or antenna-height scan (about ±6 dB against a test site); the excitation is an RF port, not a broadband source;
+`import_kicad` homogenises copper into thermal conductivity, so board copper as conductors for FDTD is new work.
+Cell count is fine at 0.5 mm (a 100 × 100 × 50 mm box is 4 M cells; the limit is 12 M).
+
+**Freerouting round trip: passed on easy boards, not yet on a real 4-layer board.** Freerouting 2.6.0 (jar, 66 MB, from
+the GitHub release; the release's checksums file does not list the jar, so `route --install` must pin a SHA-256 that
+Irona computes itself: `a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729`), Java 25, KiCad 10.0.8.
+Scripts: `docs/spikes/freerouting_*.py` (run with `flatpak run --command=python3 --filesystem=<dir> org.kicad.KiCad`).
+*   `pcbnew.ExportSpecctraDSN` and `ImportSpecctraSES` both exist in KiCad 10's Python; `kicad-cli` has no DSN export.
+*   Headless run: `java -Dgui.enabled=false -jar freerouting-2.6.0.jar -de in.dsn -do out.ses -mp 20` (without the
+    property it warns about a missing screen but still runs). 1.4–1.8 s of routing, about 5 s wall with JVM start, on
+    `buck_12v_3v3` with all tracks removed, as 2 layers and as 4 layers (layer count raised; the router used only F.Cu
+    and vias into the GND zone).
+*   After SES import and zone refill: KiCad DRC found no violations except the 11 library-footprint warnings the
+    sample always has, no unconnected items; Irona's DRC agreed (PASS, 0 unconnected).
+*   Pre-routes: with the 5 SW_NODE tracks locked and the other tracks removed, all 5 survived unchanged and the board
+    came out clean (45 tracks, 6 vias, DRC PASS).
+*   Not tested: a real 4-layer board with inner layers in use, differential pairs, net-class rules passed to the
+    router, time on a crowded board. None of the samples is such a board; that test needs one.
+
+**KiBot: runs, but `config/kibot.yaml` does not run on the current image.** Image
+`ghcr.io/inti-cmnb/kicad10_auto_full:latest`, digest
+`sha256:96e75f885b15617c6b38aef11db7856a93f4367cab7a0b6c2b30465557619330` (5.39 GB, KiBot 1.9.1, amd64). CI still
+uses `kicad_auto_test:dev`, which is why the problems have not shown. Against 1.9.1 the repo config fails, one error at
+a time, on:
+*   `import: ... optional: true` (not a valid import key; `definitions.yaml` does not exist anyway);
+*   `global.kiauto_wait` and `kiauto_time_out` (now `kiauto_wait_start`, `kiauto_time_out_scale`);
+*   the `drc` filter type (there is none; DRC filters are not needed because the config runs no DRC preflight, so the
+    courtyard filter the plan wanted removed does nothing);
+*   output type `render_2d` (does not exist; `pcbdraw` or `render_3d` do).
+With those four fixed in a scratch copy, KiBot exits 0 on `buck_12v_3v3` in a few seconds and writes 20 files: iBoM
+HTML, Gerbers (F/B Cu, mask, silk, edge) plus job file, PTH and NPTH drill files with PDF maps, pick-and-place CSV,
+top and bottom renders, a STEP file (KiBot says to use `export_3d` on KiCad 9+), the KDT text report, and two PDFs.
+Warnings: `pdf_sch_print` has no `title_block` option; no `.kicad_pro` next to the sample; paste layers unused.
+Findings for §8: the "Engineering report" output is the same `pdf_sch_print` as the schematic PDF (identical size,
+38934 bytes), so it is a duplicate, not a report; the KDT output is a plain `report`, not the stackup/drill schedule
+its comment claims. §8 must therefore replace the config, not just copy it, and pin the image digest above.
+
+**kipy (IPC API) in the Flatpak: partly tested; the board edits were not reached.** `kicad-python` 0.9.3 from PyPI.
+*   Does not install on the host: Python 3.15 has no `pynng` wheel and building it needs cmake. It installs from
+    binary wheels into KiCad's own Python 3.14 (`flatpak run --command=python3 org.kicad.KiCad -m pip install
+    --only-binary :all: --target <dir> kicad-python==0.9.3`).
+*   The API is already on in this KiCad 10 profile (`api.enable_server: true`). The socket is inside the sandbox, at
+    `/var/tmp/kicad/api.sock`, so a client has to run inside the same Flatpak instance (`flatpak enter <instance>
+    python3 client.py`); a second `flatpak run` has its own sandbox and cannot reach it.
+*   With the project manager running, `KiCad(socket_path="ipc:///var/tmp/kicad/api.sock").get_version()` returned
+    `10.0.8`. `get_board()` failed there ("no handler ... GetOpenDocuments") because no PCB editor was open.
+*   With the PCB editor started on its own, every call returned "KiCad is not ready to reply" for over a minute
+    (probably a dialog waiting on the screen; I could not see the desktop). Move footprint / add track / save /
+    unsaved-changes were therefore not tested.
+*   Consequence: kipy inside the Flatpak needs a visible, interactive KiCad session and a client placed inside its
+    sandbox, so it can only serve the plugin's live preview. Everything headless (`place`, `route`) stays on SWIG
+    `pcbnew` run as `flatpak run --command=python3`, which the Freerouting spike showed works.
