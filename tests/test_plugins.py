@@ -47,7 +47,7 @@ class TestInstaller(ProjectTestCase):
         data = home / ".var/app/org.kicad.KiCad/data/kicad/10.0"
         cfg = home / ".var/app/org.kicad.KiCad/config/kicad/10.0"
         legacy = [data / "scripting/plugins/irona_kicad_plugin", data / "3rdparty/plugins/org_kicad_irona_copilot",
-                  cfg / "scripting/plugins/irona_kicad_plugin"]
+                  cfg / "scripting/plugins/irona_kicad_plugin", data / "scripting/plugins/irona_assistant"]
         for p in legacy:
             p.mkdir(parents=True)
         cfg.mkdir(parents=True, exist_ok=True)

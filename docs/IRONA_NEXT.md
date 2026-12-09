@@ -1,0 +1,196 @@
+# Irona: next project
+
+*   **Written:** 2026-12-09
+*   **Origin:** the spec-to-board flow design (Hardware Studio + Irona + SimCraft + KiBot) and its EGM review,
+    2026-12-08. That work was stopped; this file keeps only what Irona itself has to do, so it can be taken up as a
+    separate project. Nothing here depends on Hardware Studio. Every command must be usable by hand.
+
+## Status
+
+| Section | State |
+|---|---|
+| §1 fixes | **Done** (redone 2026-12-09; the saved patch was no longer in the trash). See notes under §1. |
+| §2.1 command contract | **Done** for `drc`, `erc` (Irona engines) and `irona versions` (`irona/contract.py`). `check` keeps its old JSON report and `--check` exit 1 for CI. Rule packs (`packs`) are still empty. |
+| §2.3 Assistant removal | **Done**. |
+| §3 onward | Not started. |
+
+## 1. Fixes made earlier and then reverted
+
+These were made while building the motion-controller board and fixed real bugs. They were reverted on
+2026-12-09 and redone the same day from this table (the saved patch had been emptied from the trash).
+
+| File | Change | Why |
+|---|---|---|
+| `irona/drc.py` | New S-expression parser for the board (`irona/sexpr.py`) instead of regexes; real courtyard outlines for the overlap rule | The old regex stalled on KiCad 10's tab-indented files (`irona check` hung); courtyards from pad boxes gave false overlaps |
+| `irona/erc.py` | Reads symbols and `power_flags` from the netlist JSON; skips `unconnected-` nets; new input-only-net rule | ERC saw only the root sheet of a hierarchical design; missing PWR_FLAG gave false "no driver" errors |
+| `irona/simulation.py` | `_parse_board` goes through `DRCEngine` | One board parser instead of two |
+| `irona/happy/analyze_pcb.py`, `irona/happy/emc_rules.py` (and the copy in `.agents/skills/emc/scripts/emc_rules.py`) | Hot-loop rule measures to the nearest input capacitor | It measured to the bulk capacitor (C1) and flagged every regulator |
+| `irona/sipi_review.py` | `evaluate_smps_hot_loop` generalised | It hard-coded C1, C2 and U1 |
+| `irona/project.py` | `_find` prefers `<dir>.<ext>`, then the file named after the `.kicad_pro`, then the first match | Hierarchical projects whose root sheet is not named after the folder |
+
+Notes on the redo:
+
+*   The board parser is `irona/board.py` (on `irona/sexpr.py`); DRC, the simulator and the SI/PI review share it.
+    Pads are rotated the way pcbnew does (checked against pcbnew on the samples); unfilled zones count as their
+    outline, as KiCad refills before DRC; unconnected items are counted per net as copper islands minus one.
+    DRC also gained pad-to-pad and track-to-via clearance.
+*   The sample boards had wrong data that the old parser hid: every 90° part had its pads swapped (VIN shorted
+    to GND at C1/C2), U1's pads were 0.07 mm apart, and the GND vias did not touch their pads. The samples were
+    fixed (90° → 270°, U1 pads 1.5 × 0.6 mm, GND stubs to the vias); `kicad-cli pcb drc` on `buck_12v_3v3` now
+    reports no copper errors and no unconnected items, matching Irona.
+*   ERC reads symbols through `DesignContext` (every sheet, pin types from library symbols) and `power_flags`
+    from the netlist JSON. The input-only-net rule (`INPUT_NOT_DRIVEN`) fires only when every pin's type is known.
+*   The hot-loop review finds regulators from connectivity (an IC sharing a net with an inductor).
+*   The library footprint `TPS54202.kicad_mod` in the samples does not match the board's copy (different pin
+    positions); this predates the redo and was left as is.
+
+Still untracked: `.agents/` (skills and MCP config). Its `skills/emc/scripts/emc_rules.py` now matches
+`irona/happy/emc_rules.py`. Decide whether it belongs in the repo.
+
+## 2. What Irona should become
+
+A set of `irona` commands, one per engine, that read and write KiCad project files and can be run by hand, by a
+pipeline, or by an MCP client. The KiCad plugins become thin front ends over the same commands.
+
+### 2.1 Command contract (every engine)
+
+*   Arguments: the project folder, then options. No prompts, nothing read from standard input.
+*   Standard output: one JSON finding per line: `ref`, `code`, `bucket` (`your_call` = blocks approval and can be
+    waived with a reason; `suggested` = advisory; `needs_a_look` = crash or scope error), `message`, `fixable`
+    (true if an engine can fix it without a person).
+*   Exit codes: **0** the engine ran (even if it found errors; errors are findings), **1** the tool crashed,
+    **10** a required tool or input is missing (for example ngspice not installed).
+*   `--out FILE` writes a result file:
+    `{"schema": 1, "command", "irona", "versions": {tool: version|null}, "packs": ["id@version"],
+    "input_digest", "status": "pass"|"fail"|"skipped", "counts": {"error", "warning"}, "data": {…}}`.
+*   Scratch files (DSN, SES, solver work files) go under `$TMPDIR`, never in the project folder.
+*   `irona versions` prints the versions of KiCad, Freerouting, KiBot, SimCraft, ngspice and Irona.
+
+### 2.2 Commands to build
+
+| Command | Does | Source / notes |
+|---|---|---|
+| `rules build` / `rules check` | Merge rule packs, write `.kicad_dru` and net classes in `.kicad_pro`; check the board against the merged pack | §3 |
+| `erc` (`--kicad` to wrap `kicad-cli sch erc`) | Irona ERC plus KiCad ERC in the contract format | existing `erc.py` |
+| `drc` | Wraps `kicad-cli pcb drc` against the generated rules; Irona DRC counts unrouted items the way KiCad does | today they report 148 vs 499 |
+| `sch build` / `sch edit` | Generate schematic sheets from a circuit model; after handoff, only sync. Small text edits (set value, set footprint, add part, connect pin to label) that keep KiCad's format | §4 |
+| `spice` | Builds the input `irona/happy/simulate_subcircuits.py` expects from `circuit.json`, runs ngspice, exit 10 if ngspice is missing | new `irona/spice.py` |
+| `board init` | New board from `circuit.json` + `board.yaml`: outline, layers, stackup, footprints, mounting holes, keep-outs, zones | §5 |
+| `place` | Places footprints from `placement.yaml` | §5 |
+| `route critical` / `route auto` | Irona routes switching-node, current-sense and high-current nets; Freerouting routes the rest | §6 |
+| `sim thermal [--quick]` / `sim dc` / `sim emi` | SimCraft runs; `--quick` is today's lumped estimate | §7 |
+| `review [--summary] [--check NAME]` | Design review (advisory); `--summary` gives a short board summary for an agent | existing `circuit_review.py`, `sipi_review.py` |
+| `bom` | BOM for the selected fab | from the board's `tools/bom.py` |
+| `docs` | KiBot with the KDT_Hierarchical_KiBot configuration, plus Irona's report and design notes | §8 |
+| `mcp` | Keep unchanged | |
+
+### 2.3 Remove the Irona Assistant (keep the MCP server)
+
+1.  Move `TOOLS`, `Workspace`, `call`, `ToolError`, `to_json` from `irona/assistant_tools.py` to a new
+    `irona/mcp_tools.py`; point `irona/mcp_server.py` at it.
+2.  Move the MCP tests (`TestMCPServer`, `TestTools`, `TestDesignContext`) from `tests/test_assistant.py` to
+    `tests/test_mcp.py`.
+3.  Delete `irona/assistant.py`, `irona/assistant_tools.py`, `plugins/irona_assistant/`, `tests/test_assistant.py`,
+    `test_ask_explains_missing_sdk` in `tests/test_cli.py`, and the `ask` subcommand.
+4.  `pyproject.toml`: drop the `assistant` extra, update the description. `install_kicad_plugins.py`: drop
+    `--assistant-deps`, add `irona_assistant` to `LEGACY_DIRS`. Update `README.md` and `requirements.txt`.
+
+## 3. Rule packs (standards as data)
+
+*   YAML files in `irona/rules/packs/`: name, version, kind (`fab`, `ipc`, `emissions`), source document and date
+    read, values. First release: `pcbpower-india-standard`, `ipc2221-class2`, `cispr32-class-b`. Later: JLCPCB,
+    IPC class 3, CISPR class A (same format).
+*   Each key is marked `min` (larger wins), `max` (smaller wins) or `set` (intersection) so packs can be merged.
+    IPC spacing is a table by voltage. A project net-class value is used only if stricter than the pack.
+*   A project selects packs in `rules/project.yaml`.
+*   Emissions packs are generated from the CISPR tables already in `irona/happy/emc_formulas.py` (one source).
+    `analyze_emc` stops defaulting to `fcc-class-b`; the IPC class comes from the pack, not `.kicad-happy.json`.
+    SimCraft gets its limit line from Irona.
+*   Every place that builds a `DRCEngine` takes limits from the merged pack: the CLI, `report_pdf.py`,
+    `simulation.py`, the MCP tools, the Rule Check plugin dialog (a typed value becomes a visible override), tests.
+    The hard-coded 0.2 mm clearance goes. `emc_rules.py`'s loop-area and stitching constants are heuristics and
+    stay in code.
+
+## 4. Schematic: `circuit.json` and the generator
+
+*   `circuit.json` replaces `_netlist.json` for every reader (`project.py`, `design_context.py`, `sipi_review.py`,
+    `erc.py`, `tests/helpers.py`): `{"components": [{"ref", "value", "footprint", "pins": {pin: net}}], "nets":
+    [{"name", "pins": ["REF.PIN"]}], "power_flags": [net], "notes": {sheet: text}}`. `power_flags` come from the
+    PWR_FLAG symbols in the KiCad netlist export.
+*   Generator: the motion-controller project had a working one (`gen_sch.py`, `schroute.py`, `kilib.py`, `sexp.py`,
+    `symgen.py`, `fpgen.py`, `project.py`, model in `circuit.py`, calculations in `notes.py`; placement in
+    `board.py`). That project was moved to the system trash on 2026-12-09 (`motion-controller`); restore its
+    `tools/` folder from the trash to reuse the code, otherwise this is rewritten from scratch.
+*   **Open decision — circuit model format.** (a) YAML data with a schema (calculations as numbers plus notes
+    text); (b) a Python module against an `irona.schematic.model` API (calculations stay as code, but Irona runs
+    user code).
+*   "Hybrid" rule: the model generates the first schematic; after the first approval the `.kicad_sch` files are the
+    truth, and Irona only edits them in place and re-derives `circuit.json`. Spike: a generated sheet and an Irona
+    text edit must survive `kicad-cli sch erc` and a KiCad open-and-save with an unchanged netlist.
+
+## 5. Board creation and placement
+
+*   `board init`: outline, layers and stackup, design settings, footprints from `circuit.json`, mounting holes,
+    keep-outs, zones and fill, from `board.yaml`.
+*   `place`: fixed parts, then edge connectors, then parts with power loops each followed at once by its
+    decoupling and output parts (placed next to the pads on the shared net, on the same side), then the rest by
+    group and courtyard area, searching a grid inside growing rings. Per-part settings in `placement.yaml`:
+    `fixed`, `edge`, `anchors: {ref: [anchor_ref, net]}`, `hot_loop`, `halo_mm`, `groups`, `group_order`,
+    `keepouts`. Writes positions only; reports each part's position, reason and anchor distance.
+*   Both need SWIG `pcbnew`: run inside the KiCad Flatpak
+    (`flatpak run --command=python3 --filesystem=<project> org.kicad.KiCad -m irona …`).
+*   Reference result on the motion-controller: regulator hot loops 2–8 mm, courtyard DRC 0.
+
+## 6. Routing
+
+*   `route critical`: single nets only, width from the net class, 0.1 mm grid, top and bottom, vias only at pads;
+    tracks locked. Differential pairs and length-matched nets go to Freerouting with net-class rules.
+*   `route auto`: DSN export, headless Freerouting with a time limit, SES import, zone refill, DRC. Freerouting JAR
+    and JRE pinned with SHA-256 in `irona/route/versions.toml`; `route --install` downloads once.
+*   Crowded regions written to the result file so placement can be changed by hand or by intent.
+*   **Spike first:** the Freerouting round trip on a real 4-layer board (time, leftover violations, kept pre-routes).
+
+## 7. Simulation through SimCraft
+
+*   Irona does not solve fields. `sim thermal` and `sim dc` use SimCraft's existing `import_kicad` and `pcb_dc`
+    through `pysimcraft.connect()` (exit 10 with "start SimCraft once" if `~/.config/simcraft/token` is missing).
+*   `sim emi` needs SimCraft work: board import into FDTD, ground-plane setup, broadband source and emissions
+    spectrum, a limit line passed in, and a headless `emi` bridge tool. Size it with a spike: excite two switch
+    nodes and one motor bridge, compare the field at 3 m and 10 m with CISPR 32 class B, in ≤ 60 min with a cell
+    ≤ 0.5 mm. Cache EMI results by board digest, SimCraft version and pack.
+*   Before removing the lumped estimate: SimCraft's board temperature must be within ±10 % of Irona's for the same
+    inputs at three ambients. Then `sipi_review.py` and `report_pdf.py` read SimCraft results when present and the
+    quick estimate otherwise.
+*   Part powers and maximum temperatures need a home (today `irona-sim.json`).
+
+## 8. Documentation
+
+*   `irona docs` runs KiBot (Docker image, pinned digest) with the KDT_Hierarchical_KiBot configuration copied into
+    `irona/docs_kdt/` with its licence. Remove the courtyard-error filter from `config/kibot.yaml`. Record the
+    output file list from the first good run. Design notes come from `circuit.json` notes and result files.
+
+## 9. KiCad plugin
+
+*   One `plugins/irona/` replaces the five folders: Run checks, Show findings, Place (preview), Route critical nets
+    (preview). Preview runs on a copy of the saved board and draws on `User.9`.
+*   **Open decision — what Accept does.** (a) No Accept: view-only. (b) Accept writes the previewed positions as
+    `fixed:` entries in `placement.yaml` and reruns placement, so the board stays reproducible.
+*   Whether the IPC API (`kipy`) works inside the Flatpak decides IPC vs SWIG; spike it (move a footprint, add a
+    track, save, clean diff, and report unsaved changes).
+*   `install_kicad_plugins.py`: `PLUGINS = ["irona"]`, old folders to `LEGACY_DIRS`; update `tests/test_plugins.py`.
+
+## 10. Packaging
+
+*   No longer standard-library only: PyYAML; `requires-python >= 3.11` (`tomllib`); optional `simcraft` extra;
+    package data for `rules/packs/*.yaml` and `docs_kdt/**`. KiBot, ngspice, Freerouting and Java are external
+    tools reported by `irona versions`.
+
+## 11. Suggested order
+
+1.  Restore or redo the fixes in §1.
+2.  Assistant removal (§2.3) and the command contract (§2.1).
+3.  Rule packs and `drc`/`erc` wrappers (§3).
+4.  `circuit.json` (§4).
+5.  Spikes: Freerouting round trip, schematic round trip, kipy in Flatpak, SimCraft thermal, KiBot, SimCraft EMI.
+6.  Then generator, placement, routing, simulation, docs, plugin — each with tests on the samples in
+    `projects/` plus one two-layer routing sample.

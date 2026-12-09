@@ -1,6 +1,6 @@
 """
-Design tools shared by the in-KiCad Assistant (Claude API) and the MCP server (Claude Code,
-Claude Desktop, Antigravity). Each tool reads the project on disk and returns JSON-able data.
+Design tools served by the MCP server (Claude Code, Claude Desktop, Antigravity). Each tool reads the
+project on disk and returns JSON-able data.
 """
 
 import json
@@ -245,23 +245,15 @@ def validate(schema: Dict[str, Any], args: Any) -> Optional[str]:
     return None
 
 
-def call(ws: Workspace, name: str, args: Any, include_project_arg: bool = True) -> Any:
+def call(ws: Workspace, name: str, args: Any) -> Any:
     """Runs a tool. Raises ToolError for problems the caller should report back to the model."""
     tool = _BY_NAME.get(name)
     if tool is None:
         raise ToolError(f"Unknown tool {name!r}")
-    schema = tool["input_schema"] if include_project_arg else without_project(tool["input_schema"])
-    err = validate(schema, args)
+    err = validate(tool["input_schema"], args)
     if err:
         raise ToolError(f"Invalid input for {name}: {err}")
     return tool["run"](ws, args)
-
-
-def without_project(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """The in-KiCad Assistant is bound to the open board, so it hides the `project` argument."""
-    s = json.loads(json.dumps(schema))
-    s["properties"].pop("project", None)
-    return s
 
 
 def to_json(result: Any) -> str:

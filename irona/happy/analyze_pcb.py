@@ -6149,7 +6149,11 @@ def _compute_switching_loop_areas(footprints: list, schematic_data: dict) -> lis
 
         ic_pos = fp_pos.get(ref)
         ind_pos = fp_pos.get(inductor_ref)
-        cap_ref = input_caps[0].get('ref', '') if isinstance(input_caps[0], dict) else str(input_caps[0])
+        # The loop closes through the input cap nearest the IC; the first one listed may be a bulk cap far away.
+        cap_refs = [c.get('ref', '') if isinstance(c, dict) else str(c) for c in input_caps]
+        placed_caps = [c for c in cap_refs if fp_pos.get(c) and fp_pos.get(c) != (0, 0)]
+        cap_ref = min(placed_caps, key=lambda c: (fp_pos[c][0] - ic_pos[0]) ** 2 + (fp_pos[c][1] - ic_pos[1]) ** 2) \
+            if placed_caps and ic_pos else cap_refs[0]
         cap_pos = fp_pos.get(cap_ref)
 
         if not ic_pos or not ind_pos or not cap_pos:

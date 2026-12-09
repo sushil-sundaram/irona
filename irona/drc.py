@@ -1,55 +1,69 @@
 """
-Design Rule Checker (DRC) for KiCad 10 (Irona EDA)
-Validates KiCad 10 PCB layouts (.kicad_pcb) against manufacturing design rules:
-- Track-to-Track clearance (< 0.2mm)
-- Track-to-Pad & Pad-to-Pad clearances (< 0.2mm)
-- Via drill size (>= 0.3mm) and annular rings (>= 0.15mm)
-- Component Courtyard collision overlaps
-- Board boundary (Edge.Cuts) clearances (>= 0.3mm)
-- Unconnected items / Airwires (Ratsnest open circuit connectivity check)
+Design Rule Checker (DRC) for KiCad boards (Irona EDA).
+
+Checks a .kicad_pcb against manufacturing limits:
+- track-to-track and track-to-pad clearance (different nets, same copper layer)
+- via drill size and annular ring
+- courtyard overlaps (real F/B.CrtYd outlines; pad outline when a footprint has none)
+- copper-to-board-edge clearance (against the actual Edge.Cuts outline)
+- unconnected items: pads, tracks, vias and filled zones of a net that are not joined by copper
+
+The board is read by `irona.board.Board` (an S-expression parser), so KiCad 10's tab-indented files work.
 """
 
-import os
-import sys
-import re
 import math
-import json
 import logging
-import argparse
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple, Set
+from typing import Any, Dict, List, Sequence, Tuple
 
+from irona.board import (Board, Grid, Point, bbox, convex_hull, convex_overlap_depth, point_in_polygon,
+                         point_segment_distance, segment_segment_distance)
 
 logger = logging.getLogger("DRCValidator")
 
+EPS = 1e-4
+
 
 def point_to_segment_dist(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
-    """Calculates minimum Euclidean distance from a point (px, py) to line segment (x1, y1)-(x2, y2)."""
-    dx = x2 - x1
-    dy = y2 - y1
-    if dx == 0 and dy == 0:
-        return math.hypot(px - x1, py - y1)
-
-    t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)
-    t = max(0.0, min(1.0, t))
-    proj_x = x1 + t * dx
-    proj_y = y1 + t * dy
-    return math.hypot(px - proj_x, py - proj_y)
+    """Minimum distance from point (px, py) to segment (x1, y1)-(x2, y2)."""
+    return point_segment_distance((px, py), (x1, y1), (x2, y2))
 
 
 def segment_to_segment_dist(x1: float, y1: float, x2: float, y2: float,
                             x3: float, y3: float, x4: float, y4: float) -> float:
-    """Calculates minimum Euclidean distance between two line segments."""
-    # Check endpoints
-    d1 = point_to_segment_dist(x1, y1, x3, y3, x4, y4)
-    d2 = point_to_segment_dist(x2, y2, x3, y3, x4, y4)
-    d3 = point_to_segment_dist(x3, y3, x1, y1, x2, y2)
-    d4 = point_to_segment_dist(x4, y4, x1, y1, x2, y2)
-    return min(d1, d2, d3, d4)
+    """Minimum distance between two segments (0 when they cross)."""
+    return segment_segment_distance((x1, y1), (x2, y2), (x3, y3), (x4, y4))
+
+
+def _pad_polygon(pad: Dict[str, Any]) -> List[Point]:
+    from irona.board import transform
+    w, h = pad["size"]
+    return [transform((sx * w / 2, sy * h / 2), pad["at"], pad["angle"]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+
+def _segment_polygon_distance(a: Point, b: Point, poly: Sequence[Point]) -> float:
+    if point_in_polygon(a, poly) or point_in_polygon(b, poly):
+        return 0.0
+    return min(segment_segment_distance(a, b, poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly)))
+
+
+def _polygon_distance(p1: Sequence[Point], p2: Sequence[Point]) -> float:
+    if any(point_in_polygon(p, p2) for p in p1) or any(point_in_polygon(p, p1) for p in p2):
+        return 0.0
+    return min(segment_segment_distance(p1[i], p1[(i + 1) % len(p1)], p2[j], p2[(j + 1) % len(p2)])
+               for i in range(len(p1)) for j in range(len(p2)))
+
+
+def _grow(box, d):
+    return (box[0] - d, box[1] - d, box[2] + d, box[3] + d)
+
+
+def _track_box(t):
+    return _grow(bbox((t["start"], t["end"])), t["width"] / 2)
 
 
 class DRCEngine:
-    """KiCad 10 PCB Design Rule Checker."""
+    """KiCad PCB design rule checker."""
 
     def __init__(
         self,
@@ -65,262 +79,256 @@ class DRCEngine:
         self.min_annular_ring_mm = min_annular_ring_mm
         self.min_edge_clearance_mm = min_edge_clearance_mm
 
-        self.nets: Dict[int, str] = {}
-        self.tracks: List[Dict[str, Any]] = []
-        self.vias: List[Dict[str, Any]] = []
-        self.footprints: List[Dict[str, Any]] = []
-        self.pads: List[Dict[str, Any]] = []
-        self.board_rect: Tuple[float, float, float, float] = (0.0, 0.0, 60.0, 40.0)
-
-        self._parse_pcb()
+        self.board = Board(self.board_path)
+        self.nets: Dict[int, str] = self.board.nets
+        self.tracks = self.board.tracks
+        self.vias = self.board.vias
+        self.footprints = self.board.footprints
+        self.pads = self.board.pads
+        self.zones = self.board.zones
+        self.board_rect: Tuple[float, float, float, float] = self.board.board_rect
 
     @property
     def board_width_mm(self) -> float:
-        return self.board_rect[2] - self.board_rect[0]
+        return self.board.width_mm
 
     @property
     def board_height_mm(self) -> float:
-        return self.board_rect[3] - self.board_rect[1]
+        return self.board.height_mm
 
-    def _parse_pcb(self) -> None:
-        """Parses .kicad_pcb S-expressions."""
-        if not self.board_path.exists():
-            raise FileNotFoundError(f"PCB file not found: {self.board_path}")
-
-        content = self.board_path.read_text(encoding="utf-8")
-
-        # 1. Parse Nets
-        for m in re.finditer(r'\(net\s+(\d+)\s+"([^"]*)"\)', content):
-            self.nets[int(m.group(1))] = m.group(2)
-
-        # 2. Parse Tracks
-        track_regex = re.compile(
-            r'\(segment\s+\(start\s+([\d.-]+)\s+([\d.-]+)\)\s+\(end\s+([\d.-]+)\s+([\d.-]+)\)\s+'
-            r'\(width\s+([\d.-]+)\)\s+\(layer\s+"([^"]+)"\)\s+\(net\s+(\d+)\)'
-        )
-        for m in track_regex.finditer(content):
-            self.tracks.append({
-                "start": (float(m.group(1)), float(m.group(2))),
-                "end": (float(m.group(3)), float(m.group(4))),
-                "width": float(m.group(5)),
-                "layer": m.group(6),
-                "net_id": int(m.group(7)),
-                "net_name": self.nets.get(int(m.group(7)), "")
-            })
-
-        # 3. Parse Vias
-        via_regex = re.compile(
-            r'\(via\s+\(at\s+([\d.-]+)\s+([\d.-]+)\)\s+\(size\s+([\d.-]+)\)\s+\(drill\s+([\d.-]+)\)\s+'
-            r'\(layers\s+"([^"]+)"\s+"([^"]+)"\)\s+\(net\s+(\d+)\)'
-        )
-        for m in via_regex.finditer(content):
-            self.vias.append({
-                "at": (float(m.group(1)), float(m.group(2))),
-                "size": float(m.group(3)),
-                "drill": float(m.group(4)),
-                "layers": (m.group(5), m.group(6)),
-                "net_id": int(m.group(7)),
-                "net_name": self.nets.get(int(m.group(7)), "")
-            })
-
-        # 4. Parse Footprints and Pads
-        fp_blocks = re.findall(r'\(footprint\s+"([^"]+)".*?\(layer\s+"([^"]+)".*?\(at\s+([\d.-]+)\s+([\d.-]+)(?:\s+([\d.-]+))?\)(.*?)\n  \)', content, re.DOTALL)
-        for fp_type, fp_layer, fx, fy, f_angle, fp_body in fp_blocks:
-            fx, fy = float(fx), float(fy)
-            angle = float(f_angle) if f_angle else 0.0
-
-            ref_m = re.search(r'\(property\s+"Reference"\s+"([^"]+)"', fp_body)
-            ref = ref_m.group(1) if ref_m else "U?"
-
-            self.footprints.append({
-                "ref": ref,
-                "type": fp_type,
-                "layer": fp_layer,
-                "at": (fx, fy),
-                "angle": angle
-            })
-
-            # Parse pads inside footprint
-            pad_regex = re.compile(r'\(pad\s+"([^"]+)"\s+(\w+)\s+(\w+)\s+\(at\s+([\d.-]+)\s+([\d.-]+)\)\s+\(size\s+([\d.-]+)\s+([\d.-]+)\).*?\(net\s+(\d+)\s+"([^"]*)"\)')
-            for pm in pad_regex.finditer(fp_body):
-                p_num, p_type, p_shape, px, py, pw, ph, p_net_id, p_net_name = (
-                    pm.group(1), pm.group(2), pm.group(3), float(pm.group(4)), float(pm.group(5)),
-                    float(pm.group(6)), float(pm.group(7)), int(pm.group(8)), pm.group(9)
-                )
-
-                # Rotate relative pad position by footprint angle
-                rad = math.radians(angle)
-                abs_x = fx + (px * math.cos(rad) - py * math.sin(rad))
-                abs_y = fy + (px * math.sin(rad) + py * math.cos(rad))
-
-                self.pads.append({
-                    "fp_ref": ref,
-                    "num": p_num,
-                    "at": (abs_x, abs_y),
-                    "size": (pw, ph),
-                    "layer": fp_layer,
-                    "net_id": p_net_id,
-                    "net_name": p_net_name
-                })
-
-        # 5. Parse Board Outline (Edge.Cuts)
-        edge_m = re.search(r'\(gr_rect\s+\(start\s+([\d.-]+)\s+([\d.-]+)\)\s+\(end\s+([\d.-]+)\s+([\d.-]+)\).*?\(layer\s+"Edge\.Cuts"\)', content)
-        if edge_m:
-            x1, y1, x2, y2 = float(edge_m.group(1)), float(edge_m.group(2)), float(edge_m.group(3)), float(edge_m.group(4))
-            self.board_rect = (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
-
-    def run_drc(self) -> Dict[str, Any]:
-        """
-        Executes full DRC rules suite and returns detailed violations report.
-        """
-        violations: List[Dict[str, Any]] = []
-
-        # 1. Via Rules: Drill diameter & Annular Ring
+    # ------------------------------------------------------------------ rules
+    def _check_vias(self, out: List[Dict[str, Any]]) -> None:
         for via in self.vias:
-            vx, vy = via["at"]
-            size = via["size"]
-            drill = via["drill"]
-            annular_ring = (size - drill) / 2.0
+            annular_ring = (via["size"] - via["drill"]) / 2.0
+            if via["drill"] < self.min_drill_mm - EPS:
+                out.append(_violation("VIA_DRILL_TOO_SMALL",
+                                      f"Via drill diameter ({via['drill']:.2f}mm) is smaller than minimum ({self.min_drill_mm:.2f}mm).",
+                                      via["at"], via["net_name"]))
+            if annular_ring < self.min_annular_ring_mm - EPS:
+                out.append(_violation("VIA_ANNULAR_RING_TOO_SMALL",
+                                      f"Via annular ring ({annular_ring:.2f}mm) is smaller than minimum ({self.min_annular_ring_mm:.2f}mm).",
+                                      via["at"], via["net_name"]))
 
-            if drill < self.min_drill_mm:
-                violations.append({
-                    "rule": "VIA_DRILL_TOO_SMALL",
-                    "severity": "ERROR",
-                    "description": f"Via drill diameter ({drill:.2f}mm) is smaller than minimum ({self.min_drill_mm:.2f}mm).",
-                    "location": [vx, vy]
-                })
-
-            if annular_ring < self.min_annular_ring_mm:
-                violations.append({
-                    "rule": "VIA_ANNULAR_RING_TOO_SMALL",
-                    "severity": "ERROR",
-                    "description": f"Via annular ring ({annular_ring:.2f}mm) is smaller than minimum ({self.min_annular_ring_mm:.2f}mm).",
-                    "location": [vx, vy]
-                })
-
-        # 2. Track-to-Track Clearance Check (for different nets on the same layer)
-        for i in range(len(self.tracks)):
-            for j in range(i + 1, len(self.tracks)):
-                t1 = self.tracks[i]
+    def _check_track_clearance(self, out: List[Dict[str, Any]]) -> None:
+        clr = self.min_clearance_mm
+        grid = Grid(max(1.0, clr * 10))
+        for i, t in enumerate(self.tracks):
+            grid.add(i, _track_box(t))
+        for i, t1 in enumerate(self.tracks):
+            for j in sorted(grid.near(_grow(_track_box(t1), clr))):
+                if j <= i:
+                    continue
                 t2 = self.tracks[j]
+                if t1["layer"] != t2["layer"] or t1["net_id"] == t2["net_id"]:
+                    continue
+                gap = segment_segment_distance(t1["start"], t1["end"], t2["start"], t2["end"]) - (t1["width"] + t2["width"]) / 2
+                if gap < clr - EPS:
+                    out.append(_violation("TRACK_TO_TRACK_CLEARANCE",
+                                          f"Clearance between track '{t1['net_name']}' and track '{t2['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
+                                          t1["start"], f"{t1['net_name']}/{t2['net_name']}"))
 
-                # Only check if on the same layer and different nets
-                if t1["layer"] == t2["layer"] and t1["net_id"] != t2["net_id"]:
-                    center_dist = segment_to_segment_dist(
-                        t1["start"][0], t1["start"][1], t1["end"][0], t1["end"][1],
-                        t2["start"][0], t2["start"][1], t2["end"][0], t2["end"][1]
-                    )
-                    edge_dist = center_dist - (t1["width"] / 2.0 + t2["width"] / 2.0)
-                    if edge_dist < (self.min_clearance_mm - 1e-4):
-                        violations.append({
-                            "rule": "TRACK_TO_TRACK_CLEARANCE",
-                            "severity": "ERROR",
-                            "description": f"Clearance between track '{t1['net_name']}' and track '{t2['net_name']}' ({edge_dist:.3f}mm) violates minimum ({self.min_clearance_mm:.2f}mm).",
-                            "location": [t1["start"][0], t1["start"][1]]
-                        })
-
-        # 3. Track-to-Pad Clearance Check (Exact Rectangular Distance)
+        pad_grid = Grid(max(1.0, clr * 10))
+        polys = [_pad_polygon(p) for p in self.pads]
+        for k, p in enumerate(self.pads):
+            pad_grid.add(k, p["box"])
         for t in self.tracks:
-            for p in self.pads:
-                if t["layer"] == p["layer"] and t["net_id"] != p["net_id"]:
-                    px, py = p["at"]
-                    pw, ph = p["size"]
-                    # Clamp point on track segment to closest point on pad rectangle
-                    # For track segment (x1, y1)-(x2, y2), calculate distance to box [px - pw/2, px + pw/2] x [py - ph/2, py + ph/2]
-                    # Evaluate segment distance to pad center with axis-aligned rectangular offset
-                    x1, y1 = t["start"]
-                    x2, y2 = t["end"]
-                    center_dist = point_to_segment_dist(px, py, x1, y1, x2, y2)
-                    
-                    # Directional pad half-extent along vector to closest point
-                    dx = x2 - x1
-                    dy = y2 - y1
-                    if dx == 0 and dy == 0:
-                        proj_x, proj_y = x1, y1
-                    else:
-                        param = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)))
-                        proj_x = x1 + param * dx
-                        proj_y = y1 + param * dy
+            for k in sorted(pad_grid.near(_grow(_track_box(t), clr))):
+                p = self.pads[k]
+                if t["layer"] not in p["copper_layers"] or t["net_id"] == p["net_id"]:
+                    continue
+                gap = _segment_polygon_distance(t["start"], t["end"], polys[k]) - t["width"] / 2
+                if gap < clr - EPS:
+                    out.append(_violation("TRACK_TO_PAD_CLEARANCE",
+                                          f"Clearance between track '{t['net_name']}' and pad {p['fp_ref']}.{p['num']} '{p['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
+                                          p["at"], f"{p['fp_ref']}.{p['num']}"))
 
-                    vec_x = abs(proj_x - px)
-                    vec_y = abs(proj_y - py)
-                    dx_edge = max(0.0, vec_x - (pw / 2.0))
-                    dy_edge = max(0.0, vec_y - (ph / 2.0))
-                    edge_dist = math.hypot(dx_edge, dy_edge) - (t["width"] / 2.0)
+        for k, p in enumerate(self.pads):
+            for m in sorted(pad_grid.near(_grow(p["box"], clr))):
+                if m <= k:
+                    continue
+                q = self.pads[m]
+                if p["net_id"] == q["net_id"] and p["net_id"] > 0:
+                    continue
+                if not set(p["copper_layers"]) & set(q["copper_layers"]):
+                    continue
+                gap = _polygon_distance(polys[k], polys[m])
+                if gap < clr - EPS:
+                    out.append(_violation("PAD_TO_PAD_CLEARANCE",
+                                          f"Clearance between pad {p['fp_ref']}.{p['num']} '{p['net_name']}' and pad {q['fp_ref']}.{q['num']} '{q['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
+                                          p["at"], f"{p['fp_ref']}.{p['num']}/{q['fp_ref']}.{q['num']}"))
 
-                    if edge_dist < (self.min_clearance_mm - 1e-4):
-                        violations.append({
-                            "rule": "TRACK_TO_PAD_CLEARANCE",
-                            "severity": "ERROR",
-                            "description": f"Clearance between track '{t['net_name']}' and pad {p['fp_ref']}.{p['num']} '{p['net_name']}' ({edge_dist:.3f}mm) violates minimum ({self.min_clearance_mm:.2f}mm).",
-                            "location": [px, py]
-                        })
+        via_grid = Grid(max(1.0, clr * 10))
+        for k, v in enumerate(self.vias):
+            via_grid.add(k, _grow(bbox([v["at"]]), v["size"] / 2))
+        for t in self.tracks:
+            for k in sorted(via_grid.near(_grow(_track_box(t), clr))):
+                v = self.vias[k]
+                if t["net_id"] == v["net_id"] or t["layer"] not in v["copper_layers"]:
+                    continue
+                gap = point_segment_distance(v["at"], t["start"], t["end"]) - t["width"] / 2 - v["size"] / 2
+                if gap < clr - EPS:
+                    out.append(_violation("TRACK_TO_VIA_CLEARANCE",
+                                          f"Clearance between track '{t['net_name']}' and via '{v['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
+                                          v["at"], f"{t['net_name']}/{v['net_name']}"))
 
-        # 4. Courtyard Collision Check
+    def _check_courtyards(self, out: List[Dict[str, Any]]) -> None:
+        shapes = []
+        for fp in self.footprints:
+            outline = fp["courtyard"]
+            if not outline and fp["pads"]:
+                outline = convex_hull(pt for p in fp["pads"] for pt in _pad_polygon(p))
+            shapes.append(outline)
         for i in range(len(self.footprints)):
             for j in range(i + 1, len(self.footprints)):
-                f1 = self.footprints[i]
-                f2 = self.footprints[j]
-                if f1["layer"] == f2["layer"]:
-                    dist = math.hypot(f1["at"][0] - f2["at"][0], f1["at"][1] - f2["at"][1])
-                    # Approximate courtyard radius ~2.5mm
-                    if dist < 2.0:
-                        violations.append({
-                            "rule": "COURTYARD_OVERLAP",
-                            "severity": "ERROR",
-                            "description": f"Courtyard collision between component '{f1['ref']}' and '{f2['ref']}' (Distance: {dist:.2f}mm).",
-                            "location": [f1["at"][0], f1["at"][1]]
-                        })
+                f1, f2 = self.footprints[i], self.footprints[j]
+                if f1["side"] != f2["side"] or len(shapes[i]) < 3 or len(shapes[j]) < 3:
+                    continue
+                depth = convex_overlap_depth(shapes[i], shapes[j])
+                if depth > 0.01:
+                    out.append(_violation("COURTYARD_OVERLAP",
+                                          f"Courtyards of '{f1['ref']}' and '{f2['ref']}' overlap by {depth:.2f}mm.",
+                                          f1["at"], f"{f1['ref']}/{f2['ref']}"))
 
-        # 5. Board Edge Clearance Check
-        bx_min, by_min, bx_max, by_max = self.board_rect
+    def _check_edge_clearance(self, out: List[Dict[str, Any]]) -> None:
+        edges = self.board.edges
+        if not edges:
+            return
+        clr = self.min_edge_clearance_mm
         for t in self.tracks:
-            for pt in [t["start"], t["end"]]:
-                x, y = pt
-                dist_to_edge = min(x - bx_min, bx_max - x, y - by_min, by_max - y)
-                if dist_to_edge < self.min_edge_clearance_mm:
-                    violations.append({
-                        "rule": "BOARD_EDGE_CLEARANCE",
-                        "severity": "ERROR",
-                        "description": f"Track point ({x:.2f}, {y:.2f}) on net '{t['net_name']}' is {dist_to_edge:.2f}mm from board edge (Min: {self.min_edge_clearance_mm:.2f}mm).",
-                        "location": [x, y]
-                    })
+            gap = min(segment_segment_distance(t["start"], t["end"], a, b) for a, b in edges) - t["width"] / 2
+            if gap < clr - EPS:
+                out.append(_violation("BOARD_EDGE_CLEARANCE",
+                                      f"Track on net '{t['net_name']}' is {gap:.2f}mm from the board edge (Min: {clr:.2f}mm).",
+                                      t["start"], t["net_name"]))
+        for p in self.pads:
+            if p["drill"] > 0 and p["type"] == "np_thru_hole":
+                continue
+            gap = min(_segment_polygon_distance(a, b, _pad_polygon(p)) for a, b in edges)
+            if gap < clr - EPS:
+                out.append(_violation("BOARD_EDGE_CLEARANCE",
+                                      f"Pad {p['fp_ref']}.{p['num']} is {gap:.2f}mm from the board edge (Min: {clr:.2f}mm).",
+                                      p["at"], f"{p['fp_ref']}.{p['num']}"))
 
-        # 6. Unconnected Items / Ratsnest Open Circuit Check
-        # Group pads by net
-        net_pads: Dict[int, List[Dict[str, Any]]] = {}
+    def unconnected(self) -> Dict[str, int]:
+        """Per net: number of copper islands minus one (KiCad's 'unconnected items' count for that net)."""
+        items: Dict[int, List[Tuple[str, Any]]] = {}
         for p in self.pads:
             if p["net_id"] > 0:
-                net_pads.setdefault(p["net_id"], []).append(p)
+                items.setdefault(p["net_id"], []).append(("pad", p))
+        for t in self.tracks:
+            if t["net_id"] > 0:
+                items.setdefault(t["net_id"], []).append(("track", t))
+        for v in self.vias:
+            if v["net_id"] > 0:
+                items.setdefault(v["net_id"], []).append(("via", v))
+        for z in self.zones:
+            if z["net_id"] > 0:
+                items.setdefault(z["net_id"], []).append(("zone", z))
 
-        for net_id, pads_in_net in net_pads.items():
-            if len(pads_in_net) > 1:
-                # Check if there is copper path / tracks connecting them
-                tracks_in_net = [t for t in self.tracks if t["net_id"] == net_id]
-                vias_in_net = [v for v in self.vias if v["net_id"] == net_id]
+        result: Dict[str, int] = {}
+        for net_id, group in items.items():
+            pads = [g for g in group if g[0] == "pad"]
+            if len(pads) < 2:
+                continue
+            parent = list(range(len(group)))
 
-                # If net is GND and ground plane zone exists, GND pads with vias/zone are connected
-                if self.nets.get(net_id) == "GND":
-                    continue
+            def find(a):
+                while parent[a] != a:
+                    parent[a] = parent[parent[a]]
+                    a = parent[a]
+                return a
 
-                if not tracks_in_net and not vias_in_net:
-                    net_name = self.nets.get(net_id, f"Net-{net_id}")
-                    violations.append({
-                        "rule": "UNCONNECTED_NET",
-                        "severity": "ERROR",
-                        "description": f"Net '{net_name}' has {len(pads_in_net)} pads but no copper tracks routed (Unconnected airwire).",
-                        "location": [pads_in_net[0]["at"][0], pads_in_net[0]["at"][1]]
-                    })
+            for a in range(len(group)):
+                for b in range(a + 1, len(group)):
+                    if find(a) != find(b) and _touch(group[a], group[b]):
+                        parent[find(a)] = find(b)
+            # islands that contain at least one pad; copper islands with no pad don't count as unconnected items
+            roots = {find(i) for i, g in enumerate(group) if g[0] == "pad"}
+            if len(roots) > 1:
+                result[self.nets.get(net_id, f"Net-{net_id}")] = len(roots) - 1
+        return result
+
+    # ------------------------------------------------------------------ run
+    def run_drc(self) -> Dict[str, Any]:
+        """Runs every rule and returns the report."""
+        violations: List[Dict[str, Any]] = []
+        self._check_vias(violations)
+        self._check_track_clearance(violations)
+        self._check_courtyards(violations)
+        self._check_edge_clearance(violations)
+
+        unconnected = self.unconnected()
+        for net, count in sorted(unconnected.items()):
+            first = next(p for p in self.pads if p["net_name"] == net)
+            violations.append(_violation("UNCONNECTED_NET",
+                                         f"Net '{net}' has {count} unconnected item(s) (airwires left to route).",
+                                         first["at"], net))
 
         error_count = len([v for v in violations if v["severity"] == "ERROR"])
-        status = "PASS" if error_count == 0 else "FAIL"
-
         return {
-            "status": status,
+            "status": "PASS" if error_count == 0 else "FAIL",
             "error_count": error_count,
             "total_tracks": len(self.tracks),
             "total_vias": len(self.vias),
             "total_footprints": len(self.footprints),
             "total_pads": len(self.pads),
-            "violations": violations
+            "unconnected_items": sum(unconnected.values()),
+            "violations": violations,
         }
+
+
+def _violation(rule: str, description: str, at: Point, item: str = "", severity: str = "ERROR") -> Dict[str, Any]:
+    return {"rule": rule, "severity": severity, "description": description, "item": item,
+            "location": [round(at[0], 4), round(at[1], 4)]}
+
+
+# --------------------------------------------------------------------------- connectivity
+def _shape(item) -> Tuple[str, Any]:
+    kind, it = item
+    if kind == "pad":
+        return "poly", (_pad_polygon(it), set(it["copper_layers"]))
+    if kind == "track":
+        return "seg", (it["start"], it["end"], it["width"] / 2, {it["layer"]})
+    if kind == "via":
+        return "circle", (it["at"], it["size"] / 2, set(it["copper_layers"]))
+    return "zone", (it["polygon"], {it["layer"]})
+
+
+def _layers(shape) -> set:
+    return shape[1][-1]
+
+
+def _touch(a, b) -> bool:
+    sa, sb = _shape(a), _shape(b)
+    if not (_layers(sa) & _layers(sb)):
+        return False
+    if sa[0] > sb[0]:
+        sa, sb = sb, sa
+    ka, kb = sa[0], sb[0]
+    va, vb = sa[1], sb[1]
+    tol = 1e-3
+    if ka == "circle":
+        c, r = va[0], va[1]
+        if kb == "circle":
+            return math.hypot(c[0] - vb[0][0], c[1] - vb[0][1]) <= r + vb[1] + tol
+        if kb == "poly":
+            return point_in_polygon(c, vb[0]) or min(point_segment_distance(c, vb[0][i], vb[0][(i + 1) % len(vb[0])])
+                                                     for i in range(len(vb[0]))) <= r + tol
+        if kb == "seg":
+            return point_segment_distance(c, vb[0], vb[1]) <= r + vb[2] + tol
+        return point_in_polygon(c, vb[0])  # via inside a filled zone
+    if ka == "poly":
+        if kb == "poly":
+            return _polygon_distance(va[0], vb[0]) <= tol
+        if kb == "seg":
+            return _segment_polygon_distance(vb[0], vb[1], va[0]) <= vb[2] + tol
+        return any(point_in_polygon(p, vb[0]) for p in va[0] + [_centre(va[0])])
+    if ka == "seg":
+        if kb == "seg":
+            return segment_segment_distance(va[0], va[1], vb[0], vb[1]) <= va[2] + vb[2] + tol
+        return point_in_polygon(va[0], vb[0]) or point_in_polygon(va[1], vb[0])
+    return _polygon_distance(va[0], vb[0]) <= tol  # zone-zone
+
+
+def _centre(poly: Sequence[Point]) -> Point:
+    return (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))

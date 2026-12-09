@@ -25,10 +25,13 @@ class Project:
         return cls(Path(board_file).resolve().parent)
 
     def _find(self, suffix: str) -> Optional[Path]:
-        """Prefers <dirname><suffix>, otherwise the first match in the folder."""
-        preferred = self.dir / f"{self.name}{suffix}"
-        if preferred.exists():
-            return preferred
+        """<dirname><suffix>, else the file named after the .kicad_pro (the root sheet of a hierarchical
+        design whose folder is named differently), else the first match in the folder."""
+        stems = [self.name] + [p.stem for p in sorted(self.dir.glob("*.kicad_pro"))]
+        for stem in stems:
+            preferred = self.dir / f"{stem}{suffix}"
+            if preferred.exists():
+                return preferred
         matches = sorted(self.dir.glob(f"*{suffix}"))
         return matches[0] if matches else None
 

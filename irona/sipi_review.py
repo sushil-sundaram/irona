@@ -74,62 +74,59 @@ class SIPIReviewer:
     # =========================================================================
     def evaluate_smps_hot_loop(self) -> Dict[str, Any]:
         """
-        Calculates the physical area of the high di/dt SMPS hot loop (Cin -> High-side FET -> Low-side FET -> GND return).
-        Altium Academy Rule: Minimize physical enclosed loop area to reduce radiated B-field magnetic dipole emissions.
+        Hot loop of every switching regulator found on the board (input cap -> switch -> ground return -> input cap).
+        Altium Academy rule: keep the enclosed area small; it radiates as a magnetic dipole.
+        The loop closes through the input capacitor nearest the IC, not the bulk capacitor.
         """
         findings = []
         score = 100
+        regulators = find_switching_regulators(self.drc_engine.board)
+        worst: Dict[str, float] = {"loop_area_mm2": 0.0, "estimated_loop_inductance_nH": 0.0, "sw_node_copper_area_mm2": 0.0}
 
-        # Locate C1/C2 (Cin), U1 (Switching IC)
-        cin_fps = [fp for fp in self.drc_engine.footprints if fp["ref"] in ["C1", "C2"]]
-        u1_fp = next((fp for fp in self.drc_engine.footprints if fp["ref"] == "U1"), None)
-        l1_fp = next((fp for fp in self.drc_engine.footprints if fp["ref"] == "L1"), None)
-
-        loop_area_mm2 = 0.0
-        loop_inductance_nH = 0.0
-
-        if cin_fps and u1_fp:
-            # Measure centroid distance from closest Cin to U1
-            cin = min(cin_fps, key=lambda c: math.hypot(c["at"][0] - u1_fp["at"][0], c["at"][1] - u1_fp["at"][1]))
-            dist_mm = math.hypot(cin["at"][0] - u1_fp["at"][0], cin["at"][1] - u1_fp["at"][1])
-
-            # Estimated polygon area enclosed by Cin, U1, and ground return path
-            # Loop area roughly triangle: 0.5 * base * height
-            loop_area_mm2 = round(dist_mm * 4.0, 2)
-            # Parasitic loop inductance estimate: ~0.6 nH per mm of loop perimeter
-            loop_perimeter_mm = (dist_mm * 2) + 6.0
-            loop_inductance_nH = round(loop_perimeter_mm * 0.6, 2)
-
-            if dist_mm <= 12.0:
-                findings.append(f"✅ Input decoupling capacitor {cin['ref']} is placed tightly ({dist_mm:.1f}mm) next to U1 VIN/GND pins, creating a minimal hot loop area of {loop_area_mm2} mm² (~{loop_inductance_nH} nH).")
-            elif dist_mm <= 20.0:
-                score -= 10
-                findings.append(f"⚠️ Input decoupling capacitor {cin['ref']} is {dist_mm:.1f}mm from U1. Altium Academy recommends placing Cin < 10mm from VIN to minimize high di/dt loop inductance.")
+        if not regulators:
+            findings.append("ℹ️ No switching regulator (an IC sharing a net with an inductor) found for hot loop analysis.")
+        for reg in regulators:
+            ic, cap, dist_mm = reg["ic"], reg["input_cap"], reg["input_cap_distance_mm"]
+            if cap:
+                # Loop roughly a triangle with a ~4 mm base (pin pitch + capacitor body); ~0.6 nH per mm of perimeter.
+                loop_area_mm2 = round(dist_mm * 4.0, 2)
+                loop_inductance_nH = round(((dist_mm * 2) + 6.0) * 0.6, 2)
+                worst["loop_area_mm2"] = max(worst["loop_area_mm2"], loop_area_mm2)
+                worst["estimated_loop_inductance_nH"] = max(worst["estimated_loop_inductance_nH"], loop_inductance_nH)
+                if dist_mm <= 12.0:
+                    findings.append(f"✅ Input capacitor {cap} is {dist_mm:.1f}mm from {ic}'s {reg['input_net']} pin: "
+                                    f"hot loop ≈ {loop_area_mm2} mm² (~{loop_inductance_nH} nH).")
+                elif dist_mm <= 20.0:
+                    score -= 10
+                    findings.append(f"⚠️ Input capacitor {cap} is {dist_mm:.1f}mm from {ic}'s {reg['input_net']} pin. "
+                                    f"Altium Academy recommends < 10mm to keep the high di/dt loop inductance low.")
+                else:
+                    score -= 25
+                    findings.append(f"❌ Nearest input capacitor {cap} is {dist_mm:.1f}mm from {ic}'s {reg['input_net']} pin. "
+                                    f"Severe risk of radiated EMI.")
             else:
                 score -= 25
-                findings.append(f"❌ Input decoupling capacitor {cin['ref']} is excessively far ({dist_mm:.1f}mm) from U1. Severe risk of high-frequency radiated EMI.")
-        else:
-            findings.append("ℹ️ SMPS input capacitor or IC footprint not detected for hot loop area calculation.")
+                findings.append(f"❌ {ic} (switch node {reg['sw_net']}) has no input capacitor to ground on its supply pin.")
 
-        # Evaluate SW_NODE copper area (high dv/dt antenna risk)
-        sw_tracks = [t for t in self.drc_engine.tracks if t["net_name"] == "SW_NODE"]
-        sw_area_mm2 = sum(math.hypot(t["end"][0] - t["start"][0], t["end"][1] - t["start"][1]) * t["width"] for t in sw_tracks)
-
-        if not sw_tracks:
-            pass  # no SW_NODE net: not a switching regulator layout we recognise
-        elif sw_area_mm2 <= 30.0:
-            findings.append(f"✅ SW_NODE copper surface area is compact ({sw_area_mm2:.1f} mm²), minimizing parasitic capacitive E-field noise coupling.")
-        else:
-            score -= 15
-            findings.append(f"⚠️ SW_NODE copper area is {sw_area_mm2:.1f} mm² (> 30 mm²). Reduce trace length between IC switch pin and inductor to avoid radiating antenna behavior.")
+            sw_tracks = [t for t in self.drc_engine.tracks if t["net_name"] == reg["sw_net"]]
+            sw_area_mm2 = sum(t["length_mm"] * t["width"] for t in sw_tracks)
+            worst["sw_node_copper_area_mm2"] = max(worst["sw_node_copper_area_mm2"], round(sw_area_mm2, 2))
+            if not sw_tracks:
+                continue
+            if sw_area_mm2 <= 30.0:
+                findings.append(f"✅ {reg['sw_net']} copper area is compact ({sw_area_mm2:.1f} mm²), "
+                                f"limiting capacitive E-field coupling.")
+            else:
+                score -= 15
+                findings.append(f"⚠️ {reg['sw_net']} copper area is {sw_area_mm2:.1f} mm² (> 30 mm²). Shorten the copper "
+                                f"between {ic}'s switch pin and {reg['inductor']} so it does not act as an antenna.")
 
         return {
             "name": "SMPS Hot Loop & Switching dv/dt Review",
             "score": max(0, score),
-            "loop_area_mm2": loop_area_mm2,
-            "estimated_loop_inductance_nH": loop_inductance_nH,
-            "sw_node_copper_area_mm2": round(sw_area_mm2, 2),
-            "findings": findings
+            **worst,
+            "regulators": regulators,
+            "findings": findings,
         }
 
     # =========================================================================
@@ -156,8 +153,11 @@ class SIPIReviewer:
             findings.append("❌ Inadequate ground stitching vias connecting top traces to bottom reference plane. Return currents will experience high impedance loops.")
 
         # Check Feedback (FB) trace routing immunity
-        fb_tracks = [t for t in self.drc_engine.tracks if t["net_name"] == "FB"]
-        sw_tracks = [t for t in self.drc_engine.tracks if t["net_name"] == "SW_NODE"]
+        regulators = find_switching_regulators(self.drc_engine.board)
+        sw_nets = {r["sw_net"] for r in regulators}
+        fb_nets = {r["fb_net"] for r in regulators if r["fb_net"]}
+        fb_tracks = [t for t in self.drc_engine.tracks if t["net_name"] in fb_nets]
+        sw_tracks = [t for t in self.drc_engine.tracks if t["net_name"] in sw_nets]
 
         min_fb_sw_dist = 999.0
         for fb in fb_tracks:
@@ -170,15 +170,15 @@ class SIPIReviewer:
                     min_fb_sw_dist = d
 
         if not (fb_tracks and sw_tracks):
-            pass  # needs both FB and SW_NODE nets
+            pass  # needs a feedback net and a switch node
         elif min_fb_sw_dist >= 4.0:
-            findings.append(f"✅ Sensitive Feedback (FB) trace is routed safely away from noisy SW_NODE ({min_fb_sw_dist:.1f}mm clearance > 3W rule).")
+            findings.append(f"✅ Sensitive Feedback (FB) trace is routed safely away from the switch node ({min_fb_sw_dist:.1f}mm clearance > 3W rule).")
         elif min_fb_sw_dist >= 2.0:
             score -= 10
-            findings.append(f"⚠️ FB trace clearance from SW_NODE is {min_fb_sw_dist:.1f}mm. Altium Academy recommends > 3.0mm spacing or ground guard shielding.")
+            findings.append(f"⚠️ FB trace clearance from the switch node is {min_fb_sw_dist:.1f}mm. Altium Academy recommends > 3.0mm spacing or ground guard shielding.")
         else:
             score -= 25
-            findings.append(f"❌ Critical cross-talk risk: FB trace is only {min_fb_sw_dist:.1f}mm from high dv/dt switching node SW_NODE.")
+            findings.append(f"❌ Critical cross-talk risk: FB trace is only {min_fb_sw_dist:.1f}mm from high dv/dt switch node.")
 
         return {
             "name": "Return Paths & Signal Isolation Review",
@@ -399,3 +399,65 @@ class SIPIReviewer:
             ]
         }
 
+
+
+# =============================================================================
+# Switching regulators from board connectivity
+# =============================================================================
+GROUND_PREFIXES = ("GND", "PGND", "AGND", "DGND", "VSS", "0V")
+
+
+def _is_ground(net: str) -> bool:
+    return net.upper().lstrip("/").startswith(GROUND_PREFIXES)
+
+
+def _prefix(ref: str) -> str:
+    return "".join(ch for ch in ref if ch.isalpha()).upper()
+
+
+def find_switching_regulators(board) -> List[Dict[str, Any]]:
+    """
+    ICs (U*/IC*) that share a net with an inductor (L*): that net is the switch node. The input net is the IC net
+    (not the switch node, not ground) with the most capacitors to ground; the input capacitor is the one whose
+    pad is nearest the IC's pad on that net. The feedback net is a net named FB or on a pin whose function is FB.
+    """
+    pads_by_ref: Dict[str, List[Dict[str, Any]]] = {}
+    for p in board.pads:
+        pads_by_ref.setdefault(p["fp_ref"], []).append(p)
+    nets_of = {ref: {p["net_name"] for p in pads if p["net_name"]} for ref, pads in pads_by_ref.items()}
+    caps_to_ground = {ref: nets for ref, nets in nets_of.items()
+                      if _prefix(ref) == "C" and any(_is_ground(n) for n in nets)}
+
+    found = []
+    for ic, ic_pads in sorted(pads_by_ref.items()):
+        if _prefix(ic) not in ("U", "IC"):
+            continue
+        for ind, ind_nets in sorted(nets_of.items()):
+            if _prefix(ind) not in ("L",):
+                continue
+            shared = sorted(n for n in ind_nets & nets_of[ic] if not _is_ground(n))
+            if not shared:
+                continue
+            sw_net = shared[0]
+            candidates = [n for n in nets_of[ic] if n != sw_net and not _is_ground(n)]
+            scored = sorted(candidates, key=lambda n: -sum(1 for nets in caps_to_ground.values() if n in nets))
+            input_net = scored[0] if scored and any(scored[0] in nets for nets in caps_to_ground.values()) else ""
+
+            input_cap, best = "", math.inf
+            ic_in_pads = [p for p in ic_pads if p["net_name"] == input_net]
+            for cap, nets in caps_to_ground.items():
+                if input_net not in nets:
+                    continue
+                for cp in (p for p in pads_by_ref[cap] if p["net_name"] == input_net):
+                    for ip in ic_in_pads:
+                        d = math.hypot(cp["at"][0] - ip["at"][0], cp["at"][1] - ip["at"][1])
+                        if d < best:
+                            input_cap, best = cap, d
+
+            fb_net = next((p["net_name"] for p in ic_pads
+                           if p["net_name"] and ("FB" in p["net_name"].upper() or p.get("pin_function", "").upper() in ("FB", "VFB"))), "")
+            found.append({"ic": ic, "inductor": ind, "sw_net": sw_net, "input_net": input_net, "fb_net": fb_net,
+                          "input_cap": input_cap,
+                          "input_cap_distance_mm": round(best, 2) if input_cap else None})
+            break  # one inductor per IC
+    return found

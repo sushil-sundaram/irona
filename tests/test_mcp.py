@@ -1,15 +1,10 @@
-import contextlib
 import io
 import json
 import os
-from pathlib import Path
-from types import SimpleNamespace as NS
-from unittest import mock
 
 from tests.helpers import ProjectTestCase
 
-from irona import assistant as ai
-from irona.assistant_tools import ToolError, Workspace, call, validate
+from irona.mcp_tools import ToolError, Workspace, call, validate
 from irona.design_context import DesignContext
 from irona.mcp_server import MCPServer
 
@@ -94,96 +89,3 @@ class TestMCPServer(ProjectTestCase):
         self.assertIn(str(self.project_dir), json.loads(replies[0]["result"]["content"][0]["text"])["projects"])
         self.assertEqual(json.loads(replies[1]["result"]["content"][0]["text"])["component_count"], 11)
 
-
-# ---------------------------------------------------------------- fake Claude API client
-def block(type_, **kw):
-    return NS(type=type_, **kw)
-
-
-class FakeStream:
-    def __init__(self, message, events):
-        self.message, self.events = message, events
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def __iter__(self):
-        return iter(self.events)
-
-    def get_final_message(self):
-        return self.message
-
-
-class FakeClient:
-    """Replays scripted turns and records each request's parameters."""
-
-    def __init__(self, turns):
-        self.turns, self.requests = list(turns), []
-        self.beta = NS(messages=NS(stream=self.stream))
-
-    def stream(self, **params):
-        self.requests.append(json.loads(json.dumps(params, default=lambda o: vars(o))))
-        content, stop = self.turns.pop(0)
-        events = [NS(type="content_block_start", content_block=b) for b in content]
-        events += [NS(type="text", text=b.text) for b in content if b.type == "text"]
-        usage = NS(input_tokens=100, output_tokens=20, cache_read_input_tokens=0)
-        return FakeStream(NS(content=content, stop_reason=stop, usage=usage), events)
-
-
-class TestAssistantLoop(ProjectTestCase):
-    def make(self, turns, **cfg):
-        client = FakeClient(turns)
-        return ai.Assistant(ai.Project(self.project_dir), {"model": "claude-opus-5-5", **cfg}, client=client), client
-
-    def test_tool_round_trip_and_transcript(self):
-        bot, client = self.make([
-            ([block("server_tool_use", id="s1", name="web_search", input={"query": "TPS54202 stock"}),
-              block("tool_use", id="t1", name="get_component", input={"refs": ["U1"]})], "tool_use"),
-            ([block("text", text="U1 EN is tied to VIN.")], "end_turn"),
-        ])
-        statuses, chunks = [], []
-        answer = bot.ask("Is U1 wired right?", on_text=chunks.append, on_status=statuses.append)
-        self.assertEqual(answer, "U1 EN is tied to VIN.")
-        self.assertIn("Searching the web…", statuses)
-        first, second = client.requests
-        self.assertEqual(first["model"], "claude-opus-5-5")
-        self.assertEqual(first["output_config"], {"effort": "high"})
-        self.assertEqual(first["fallbacks"], "default")
-        tool_names = [t["name"] for t in first["tools"]]
-        self.assertIn("web_search", tool_names)
-        self.assertNotIn("find_projects", tool_names)
-        self.assertTrue(all("project" not in t.get("input_schema", {}).get("properties", {}) for t in first["tools"]))
-        self.assertIn("cache_control", first["system"][-1])
-        result = second["messages"][-1]["content"][0]
-        self.assertEqual(result["tool_use_id"], "t1")
-        self.assertIn('"SW_NODE"', result["content"])
-        path = bot.save_transcript()
-        self.assertTrue(path.read_text().startswith("# Irona Assistant"))
-
-    def test_bad_tool_input_is_returned_as_error(self):
-        bot, client = self.make([
-            ([block("tool_use", id="t1", name="get_component", input={"refs": "U1"})], "tool_use"),
-            ([block("text", text="ok")], "end_turn"),
-        ], web_search=False)
-        bot.ask("x")
-        result = client.requests[1]["messages"][-1]["content"][0]
-        self.assertTrue(result["is_error"])
-        self.assertNotIn("web_search", [t["name"] for t in client.requests[0]["tools"]])
-
-    def test_pause_turn_resumes_and_refusal_stops(self):
-        bot, client = self.make([
-            ([block("server_tool_use", id="s1", name="web_search", input={})], "pause_turn"),
-            ([block("text", text="partial")], "refusal"),
-        ])
-        answer = bot.ask("x")
-        self.assertEqual(len(client.requests), 2)
-        self.assertIn("declined", answer)
-
-    def test_config_file_is_private(self):
-        with mock.patch.object(ai, "CONFIG_PATH", self.project_dir / "cfg" / "assistant.json"):
-            path = ai.save_config({"api_key": "test-key", **ai.DEFAULTS})
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(ai.load_config()["api_key"], "test-key")

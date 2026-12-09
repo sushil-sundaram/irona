@@ -8,10 +8,10 @@ where <data> is ~/.var/app/org.kicad.KiCad/data (Flatpak) or ~/.local/share (nat
 KiCad version already present. Each plugin gets an irona_config.json pointing back at this
 repository, so the shared `irona` core is imported from here (edit once, all plugins update).
 
-Also removes the old single "Irona Hardware Engineering Studio" plugin and its PCM entries.
+Also removes retired plugins (the old "Irona Hardware Engineering Studio" co-pilot and its PCM entries,
+and the Irona Assistant).
 
     python3 install_kicad_plugins.py                  # install / update the plugins
-    python3 install_kicad_plugins.py --assistant-deps # also pip-install `anthropic` into KiCad's Python
     python3 install_kicad_plugins.py --register-mcp   # also add the Irona MCP server to Claude Code,
                                                       # Claude Desktop and Antigravity
     python3 install_kicad_plugins.py --uninstall      # remove everything Irona installed
@@ -26,8 +26,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-PLUGINS = ["irona_simulator", "irona_rule_check", "irona_design_review", "irona_docs", "irona_assistant"]
-LEGACY_DIRS = ["irona_kicad_plugin", "org_kicad_irona_copilot"]
+PLUGINS = ["irona_simulator", "irona_rule_check", "irona_design_review", "irona_docs"]
+LEGACY_DIRS = ["irona_kicad_plugin", "org_kicad_irona_copilot", "irona_assistant"]
 LEGACY_PCM_IDS = {"org.kicad.irona_copilot", "irona.kicad.plugin"}
 VERSIONS = ["10.0", "9.0"]
 
@@ -50,7 +50,7 @@ def plugin_dirs():
 
 
 def legacy_paths():
-    """Every place the old installer may have copied the AI co-pilot plugin."""
+    """Every place an old installer may have put a retired plugin."""
     home = Path.home()
     for data_root, config_root in kicad_roots():
         for ver in VERSIONS + ["8.0"]:
@@ -90,24 +90,6 @@ def clean_pcm_registry(dry: bool) -> None:
                     shutil.copy2(f, f.with_suffix(".json.bak"))
                     data["packages"] = keep
                     f.write_text(json.dumps(data, indent=4), encoding="utf-8")
-
-
-# --------------------------------------------------------------------------- Assistant dependencies
-FLATPAK_ID = "org.kicad.KiCad"
-
-
-def install_assistant_deps(dry: bool) -> bool:
-    """pip-installs `anthropic` into the Python that KiCad's plugins run in (user site-packages)."""
-    flatpak_installed = shutil.which("flatpak") and subprocess.run(
-        ["flatpak", "info", FLATPAK_ID], capture_output=True).returncode == 0
-    if flatpak_installed:
-        cmd = ["flatpak", "run", "--command=python3", FLATPAK_ID, "-m", "pip", "install", "--user", "--upgrade", "anthropic"]
-    else:  # native KiCad uses the system Python
-        cmd = [sys.executable, "-m", "pip", "install", "--user", "--upgrade", "anthropic"]
-    print("Installing the Assistant's dependency (anthropic) for KiCad:\n  " + " ".join(cmd))
-    if dry:
-        return True
-    return subprocess.run(cmd).returncode == 0
 
 
 # --------------------------------------------------------------------------- MCP registration
@@ -179,8 +161,6 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--assistant-deps", action="store_true",
-                    help="pip-install the anthropic package into KiCad's Python for the Assistant plugin")
     ap.add_argument("--register-mcp", action="store_true",
                     help="add the Irona MCP server to Claude Code, Claude Desktop and Antigravity")
     args = ap.parse_args()
@@ -191,7 +171,7 @@ def main() -> int:
         print("No KiCad 9/10 user folder found. Start KiCad once, then re-run.")
         return 1
 
-    print("Removing the legacy AI co-pilot plugin (if present):")
+    print("Removing old Irona plugins (if present):")
     for p in legacy_paths():
         remove(p, dry)
     clean_pcm_registry(dry)
@@ -216,20 +196,13 @@ def main() -> int:
             shutil.copytree(REPO / "plugins" / name, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             (dest / "irona_config.json").write_text(json.dumps({"irona_root": str(REPO)}, indent=2), encoding="utf-8")
 
-    ok = True
-    if args.assistant_deps:
-        ok = install_assistant_deps(dry)
-        if not ok:
-            print("Installing anthropic failed; the other plugins are installed. See the pip output above.")
     if args.register_mcp:
         register_mcp(dry)
         print("Restart Claude Desktop / Antigravity to pick up the server.")
 
     print("\nRestart the PCB editor (or Tools > External Plugins > Refresh Plugins).")
     print("The Irona buttons appear on the toolbar and under Tools > External Plugins.")
-    if not args.assistant_deps:
-        print("The Assistant also needs the anthropic package in KiCad's Python: re-run with --assistant-deps.")
-    return 0 if ok else 1
+    return 0
 
 
 if __name__ == "__main__":
