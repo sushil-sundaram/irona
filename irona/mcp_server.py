@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from irona import __version__
-from irona.assistant_tools import TOOLS, ToolError, Workspace, call, to_json
+from irona.mcp_tools import TOOLS, ToolError, Workspace, call, to_json
 
 logger = logging.getLogger("irona.mcp")
 

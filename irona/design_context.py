@@ -4,7 +4,7 @@ fields (value, MPN, manufacturer, datasheet…), every pin with its net, and eve
 
 Connectivity comes from the board (pad nets are what gets fabricated), pin names and types from
 the schematic's symbol library, and part fields from the schematic (falling back to the board's
-footprint properties). Used by the Assistant plugin and the MCP server.
+footprint properties). Used by the MCP server and ERC.
 """
 
 from pathlib import Path
@@ -45,6 +45,8 @@ class DesignContext:
         self.components: Dict[str, Dict[str, Any]] = {}
         self.nets: Dict[str, List[Dict[str, str]]] = {}
         self.sources: List[str] = []
+        self.ref_counts: Dict[str, int] = {}  # most placements of any one unit of a reference (>1 = duplicate)
+        self._unit_counts: Dict[Any, int] = {}
         self._lib_pins: Dict[str, Dict[str, Dict[str, str]]] = {}
         self._loaded_libs: set = set()
         if project.sch:
@@ -85,6 +87,9 @@ class DesignContext:
                         ref = sexpr.value(sexpr.child(p, "reference"), default=ref) or ref
             if not ref or ref.startswith("#"):  # power flags / symbols
                 continue
+            unit = sexpr.value(sexpr.child(sym, "unit"), default="1")
+            self._unit_counts[(ref, unit)] = self._unit_counts.get((ref, unit), 0) + 1
+            self.ref_counts[ref] = max(self.ref_counts.get(ref, 0), self._unit_counts[(ref, unit)])
             comp = self.components.setdefault(ref, self._blank(ref))
             comp["lib_id"] = lib_id
             comp["value"] = props.get("Value", comp["value"])

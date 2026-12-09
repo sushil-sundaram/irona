@@ -63,60 +63,16 @@ class BoardSimulator:
 
     # ------------------------------------------------------------------ parsing
     def _parse_board(self) -> None:
-        if not self.board_file.exists():
-            raise FileNotFoundError(f"Board file not found: {self.board_file}")
-        content = self.board_file.read_text(encoding="utf-8")
+        from irona.board import Board  # the same parser the DRC engine uses
 
-        for m in re.finditer(r'\(net\s+(\d+)\s+"([^"]*)"\)', content):
-            self.nets[int(m.group(1))] = m.group(2)
-
-        track_re = re.compile(
-            r'\(segment\s+\(start\s+([\d.-]+)\s+([\d.-]+)\)\s+\(end\s+([\d.-]+)\s+([\d.-]+)\)\s+'
-            r'\(width\s+([\d.-]+)\)\s+\(layer\s+"([^"]+)"\)\s+\(net\s+(\d+)\)'
-        )
-        for m in track_re.finditer(content):
-            sx, sy, ex, ey, w = (float(m.group(i)) for i in range(1, 6))
-            net_id = int(m.group(7))
-            self.tracks.append({
-                "start": (sx, sy),
-                "end": (ex, ey),
-                "width_mm": w,
-                "length_mm": math.hypot(ex - sx, ey - sy),
-                "layer": m.group(6),
-                "net_id": net_id,
-                "net_name": self.nets.get(net_id, f"NET_{net_id}"),
-            })
-
-        via_re = re.compile(
-            r'\(via\s+\(at\s+([\d.-]+)\s+([\d.-]+)\)\s+\(size\s+([\d.-]+)\)\s+\(drill\s+([\d.-]+)\)\s+'
-            r'\(layers\s+"([^"]+)"\s+"([^"]+)"\)\s+\(net\s+(\d+)\)'
-        )
-        for m in via_re.finditer(content):
-            self.vias.append({
-                "at": (float(m.group(1)), float(m.group(2))),
-                "size": float(m.group(3)),
-                "drill": float(m.group(4)),
-                "layers": (m.group(5), m.group(6)),
-                "net_name": self.nets.get(int(m.group(7)), ""),
-            })
-
-        fp_re = re.compile(r'\(footprint\s+"([^"]+)"\s+\(layer\s+"([^"]+)"\).*?\(at\s+([\d.-]+)\s+([\d.-]+)', re.DOTALL)
-        for m in fp_re.finditer(content):
-            self.footprints.append({
-                "type": m.group(1),
-                "layer": m.group(2),
-                "at": (float(m.group(3)), float(m.group(4))),
-            })
-
-        edge = re.search(
-            r'\(gr_rect\s+\(start\s+([\d.-]+)\s+([\d.-]+)\)\s+\(end\s+([\d.-]+)\s+([\d.-]+)\).*?\(layer\s+"Edge\.Cuts"\)',
-            content,
-        )
-        if edge:
-            x1, y1, x2, y2 = (float(edge.group(i)) for i in range(1, 5))
-            self.board_width_mm = abs(x2 - x1) or self.board_width_mm
-            self.board_height_mm = abs(y2 - y1) or self.board_height_mm
-
+        board = Board(self.board_file)
+        self.nets = board.nets
+        self.tracks = [dict(t, net_name=t["net_name"] or f"NET_{t['net_id']}") for t in board.tracks]
+        self.vias = board.vias
+        self.footprints = board.footprints
+        if board.edges:
+            self.board_width_mm = board.width_mm or self.board_width_mm
+            self.board_height_mm = board.height_mm or self.board_height_mm
         logger.info("Parsed board: %d tracks, %d vias, %d footprints", len(self.tracks), len(self.vias), len(self.footprints))
 
     # ------------------------------------------------------------------ helpers

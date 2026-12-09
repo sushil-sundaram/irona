@@ -2,10 +2,12 @@
 Command line entry point (also used by CI):
 
     python -m irona sim    PROJECT [--current NET=AMPS ...] [--power REF=WATTS ...] [--check]
-    python -m irona check  PROJECT [--check]          # DRC + ERC
+    python -m irona check  PROJECT [--check]          # DRC + ERC (one JSON report)
+    python -m irona drc    PROJECT [--out FILE]       # DRC, contract format (one finding per line)
+    python -m irona erc    PROJECT [--out FILE]       # ERC, contract format
+    python -m irona versions                          # versions of KiCad, KiBot, SimCraft, ngspice, ...
     python -m irona review PROJECT                    # SI/PI + circuit review
     python -m irona docs   PROJECT                    # report, schematic PDF, Gerbers, BOM, fab zip
-    python -m irona ask    PROJECT "question"         # ask Claude about the design (needs anthropic + key)
     python -m irona mcp    [--project PROJECT]        # MCP server for Claude Code / Desktop / Antigravity
 """
 
@@ -63,6 +65,55 @@ def cmd_check(args) -> int:
     return 1 if args.check and failed else 0
 
 
+def _open_project(folder: Path) -> Project:
+    from irona.contract import MissingInput
+    if not Path(folder).is_dir():
+        raise MissingInput(f"Project folder not found: {folder}")
+    return Project(folder)
+
+
+def _require(path, what: str, folder) -> Path:
+    from irona.contract import MissingInput
+    if not path:
+        raise MissingInput(f"No {what} in {folder}")
+    return path
+
+
+def cmd_drc(args) -> int:
+    from irona import contract
+    from irona.drc import DRCEngine
+
+    def engine():
+        pr = _open_project(args.project)
+        report = DRCEngine(_require(pr.pcb, ".kicad_pcb", pr.dir), min_clearance_mm=args.clearance,
+                           min_drill_mm=args.drill).run_drc()
+        findings = [contract.finding(v.get("item", ""), v["rule"], contract.bucket_for(v["severity"]), v["description"],
+                                     at=v.get("location")) for v in report["violations"]]
+        return findings, {k: v for k, v in report.items() if k != "violations"}
+
+    return contract.run("drc", args.project, engine, args.out)
+
+
+def cmd_erc(args) -> int:
+    from irona import contract
+    from irona.erc import ERCEngine
+
+    def engine():
+        pr = _open_project(args.project)
+        report = ERCEngine(_require(pr.sch, ".kicad_sch", pr.dir), pr.netlist).run_erc()
+        findings = [contract.finding(v.get("item", ""), v["rule"], contract.bucket_for(v["severity"]), v["description"])
+                    for v in report["violations"] + report["warnings"]]
+        return findings, {k: v for k, v in report.items() if k not in ("violations", "warnings")}
+
+    return contract.run("erc", args.project, engine, args.out)
+
+
+def cmd_versions(args) -> int:
+    from irona.contract import tool_versions
+    print(json.dumps(tool_versions(), indent=2))
+    return 0
+
+
 def cmd_review(args) -> int:
     from irona.sipi_review import SIPIReviewer
     from irona.circuit_review import CircuitReviewer
@@ -81,29 +132,6 @@ def cmd_docs(args) -> int:
 
     out = DocumentationGenerator(args.project, Path(args.out) if args.out else None).build_all()
     print(json.dumps(out, indent=2, default=str))
-    return 0
-
-
-def cmd_ask(args) -> int:
-    from irona import assistant as ai
-
-    if not ai.sdk_available():
-        raise SystemExit(ai.INSTALL_HINT)
-    cfg = ai.load_config()
-    if args.effort:
-        cfg["effort"] = args.effort
-    if args.no_web:
-        cfg["web_search"] = False
-    bot = ai.Assistant(Project(args.project), cfg)
-    question = " ".join(args.question) or sys.stdin.read()
-    try:
-        bot.ask(question, on_text=lambda t: print(t, end="", flush=True),
-                on_status=lambda s: print(f"[{s}]", file=sys.stderr, flush=True) if s and args.verbose else None)
-    except RuntimeError as e:
-        raise SystemExit(str(e))
-    print()
-    if args.save:
-        print(f"Saved {bot.save_transcript()}", file=sys.stderr)
     return 0
 
 
@@ -131,6 +159,21 @@ def main(argv=None) -> int:
     p.add_argument("--check", action="store_true", help="exit 1 on any error")
     p.set_defaults(func=cmd_check)
 
+    p = sub.add_parser("drc", help="design-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
+    p.add_argument("project", type=Path)
+    p.add_argument("--clearance", type=float, default=0.2, help="minimum copper clearance, mm")
+    p.add_argument("--drill", type=float, default=0.3, help="minimum via drill, mm")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_drc)
+
+    p = sub.add_parser("erc", help="electrical-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
+    p.add_argument("project", type=Path)
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_erc)
+
+    p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
+    p.set_defaults(func=cmd_versions)
+
     p = sub.add_parser("review", help="SI/PI + circuit review")
     p.add_argument("project", type=Path)
     p.set_defaults(func=cmd_review)
@@ -140,13 +183,6 @@ def main(argv=None) -> int:
     p.add_argument("--out", help="output folder (default PROJECT/irona-out/docs)")
     p.set_defaults(func=cmd_docs)
 
-    p = sub.add_parser("ask", help="ask Claude about the design (part availability, datasheets, implementation)")
-    p.add_argument("project", type=Path)
-    p.add_argument("question", nargs="*", help="the question (read from stdin when omitted)")
-    p.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
-    p.add_argument("--no-web", action="store_true", help="answer from the design only, without web search")
-    p.add_argument("--save", action="store_true", help="save the transcript to PROJECT/irona-out/assistant/")
-    p.set_defaults(func=cmd_ask)
 
     p = sub.add_parser("mcp", help="MCP server (stdio) for Claude Code, Claude Desktop and Antigravity")
     p.add_argument("--project", type=Path, help="default project; tools also accept a `project` argument")
