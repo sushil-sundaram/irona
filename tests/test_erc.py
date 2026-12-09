@@ -42,11 +42,11 @@ def _project(power_flags=(), extra_nets=None, root_name="main") -> Path:
         '  (sheet (at 0 0) (size 10 10)\n    (property "Sheetname" "io" (at 0 0 0))\n'
         '    (property "Sheetfile" "io.kicad_sch" (at 0 0 0))\n  )\n)\n')
     (d / "io.kicad_sch").write_text("(kicad_sch (version 20250114)\n" + LIB + _symbol("T:BUF", "U2") + ")\n")
-    nets = {"+3V3": [{"ref": "U1", "pin": "1"}],
-            "EN": [{"ref": "U1", "pin": "2"}, {"ref": "U2", "pin": "1"}],
-            "unconnected-(U1-TX-Pad3)": [{"ref": "U1", "pin": "3"}]}
+    nets = {"+3V3": ["U1.1"], "EN": ["U1.2", "U2.1"], "unconnected-(U1-TX-Pad3)": ["U1.3"]}
     nets.update(extra_nets or {})
-    (d / f"{root_name}_netlist.json").write_text(json.dumps({"nets": nets, "power_flags": list(power_flags)}))
+    (d / "circuit.json").write_text(json.dumps({
+        "schema": 1, "components": [{"ref": "U1", "pins": {}}, {"ref": "U2", "pins": {}}],
+        "nets": [{"name": n, "pins": p} for n, p in nets.items()], "power_flags": list(power_flags)}))
     return d
 
 
@@ -74,7 +74,7 @@ class TestERC(unittest.TestCase):
         self.assertNotIn("POWER_PIN_NOT_DRIVEN", _rules(r))
 
     def test_output_drives_input(self):
-        nets = {"EN": [{"ref": "U1", "pin": "2"}, {"ref": "U2", "pin": "1"}, {"ref": "U1", "pin": "3"}]}
+        nets = {"EN": ["U1.2", "U2.1", "U1.3"]}
         r = ERCEngine(Project(_project(extra_nets=nets)).sch).run_erc()
         self.assertNotIn("INPUT_NOT_DRIVEN", _rules(r))
 
@@ -85,7 +85,18 @@ class TestProjectLookup(unittest.TestCase):
         (d / "aaa_scratch.kicad_sch").write_text("(kicad_sch)")  # sorts first; must not be picked
         pr = Project(d)
         self.assertEqual(pr.sch.name, "main.kicad_sch")
-        self.assertEqual(pr.netlist.name, "main_netlist.json")
+        self.assertEqual(pr.circuit.name, "circuit.json")
+
+    def test_legacy_netlist_is_still_read(self):
+        d = _project(power_flags=["+3V3", "EN"])
+        (d / "circuit.json").unlink()
+        (d / "main_netlist.json").write_text(json.dumps({
+            "nets": {"+3V3": [{"ref": "U1", "pin": "1"}], "EN": [{"ref": "U1", "pin": "2"}, {"ref": "U2", "pin": "1"}]},
+            "power_flags": ["+3V3", "EN"]}))
+        pr = Project(d)
+        self.assertEqual(pr.circuit.name, "main_netlist.json")
+        r = ERCEngine(pr.sch).run_erc()
+        self.assertNotIn("POWER_PIN_NOT_DRIVEN", _rules(r))
 
 
 if __name__ == "__main__":

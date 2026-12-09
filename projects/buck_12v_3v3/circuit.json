@@ -1,0 +1,310 @@
+{
+  "schema": 1,
+  "source": {
+    "tool": "converted from buck_12v_3v3_netlist.json",
+    "schematic": "",
+    "date": ""
+  },
+  "components": [
+    {
+      "ref": "C1",
+      "value": "10uF/25V",
+      "footprint": "Irona_Footprints:C_0805",
+      "lib_id": "Irona_Symbols:C_0805",
+      "pins": {
+        "1": "VIN",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "C2",
+      "value": "100nF/50V",
+      "footprint": "Irona_Footprints:C_0805",
+      "lib_id": "Irona_Symbols:C_0805",
+      "pins": {
+        "1": "VIN",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "C3",
+      "value": "22uF/10V",
+      "footprint": "Irona_Footprints:C_0805",
+      "lib_id": "Irona_Symbols:C_0805",
+      "pins": {
+        "1": "VOUT_3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "C4",
+      "value": "22uF/10V",
+      "footprint": "Irona_Footprints:C_0805",
+      "lib_id": "Irona_Symbols:C_0805",
+      "pins": {
+        "1": "VOUT_3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "C_BOOT",
+      "value": "100nF",
+      "footprint": "Irona_Footprints:C_0805",
+      "lib_id": "Irona_Symbols:C_0805",
+      "pins": {
+        "1": "BOOT",
+        "2": "SW_NODE"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "J1",
+      "value": "Power_In",
+      "footprint": "Irona_Footprints:Power_In",
+      "lib_id": "Irona_Symbols:Power_In",
+      "pins": {
+        "1": "VIN",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "VIN",
+          "type": ""
+        },
+        "2": {
+          "name": "GND",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "J2",
+      "value": "Power_Out",
+      "footprint": "Irona_Footprints:Power_Out",
+      "lib_id": "Irona_Symbols:Power_Out",
+      "pins": {
+        "1": "VOUT_3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "VOUT",
+          "type": ""
+        },
+        "2": {
+          "name": "GND",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "L1",
+      "value": "4.7uH",
+      "footprint": "Irona_Footprints:L_0805",
+      "lib_id": "Irona_Symbols:L_0805",
+      "pins": {
+        "1": "SW_NODE",
+        "2": "VOUT_3V3"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "R1",
+      "value": "40.2k",
+      "footprint": "Irona_Footprints:R_0805",
+      "lib_id": "Irona_Symbols:R_0805",
+      "pins": {
+        "1": "VOUT_3V3",
+        "2": "FB"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "R2",
+      "value": "10.0k",
+      "footprint": "Irona_Footprints:R_0805",
+      "lib_id": "Irona_Symbols:R_0805",
+      "pins": {
+        "1": "FB",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "1",
+          "type": ""
+        },
+        "2": {
+          "name": "2",
+          "type": ""
+        }
+      }
+    },
+    {
+      "ref": "U1",
+      "value": "TPS54202",
+      "footprint": "Irona_Footprints:TPS54202",
+      "lib_id": "Irona_Symbols:TPS54202",
+      "pins": {
+        "1": "GND",
+        "2": "SW_NODE",
+        "3": "VIN",
+        "4": "FB",
+        "5": "VIN",
+        "6": "BOOT"
+      },
+      "pin_info": {
+        "1": {
+          "name": "GND",
+          "type": ""
+        },
+        "2": {
+          "name": "SW",
+          "type": ""
+        },
+        "3": {
+          "name": "VIN",
+          "type": ""
+        },
+        "4": {
+          "name": "FB",
+          "type": ""
+        },
+        "5": {
+          "name": "EN",
+          "type": ""
+        },
+        "6": {
+          "name": "BOOT",
+          "type": ""
+        }
+      }
+    }
+  ],
+  "nets": [
+    {
+      "name": "VIN",
+      "pins": [
+        "J1.1",
+        "C1.1",
+        "C2.1",
+        "U1.3",
+        "U1.5"
+      ]
+    },
+    {
+      "name": "GND",
+      "pins": [
+        "J1.2",
+        "C1.2",
+        "C2.2",
+        "U1.1",
+        "R2.2",
+        "C3.2",
+        "C4.2",
+        "J2.2"
+      ]
+    },
+    {
+      "name": "SW_NODE",
+      "pins": [
+        "U1.2",
+        "C_BOOT.2",
+        "L1.1"
+      ]
+    },
+    {
+      "name": "FB",
+      "pins": [
+        "U1.4",
+        "R1.2",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "BOOT",
+      "pins": [
+        "U1.6",
+        "C_BOOT.1"
+      ]
+    },
+    {
+      "name": "VOUT_3V3",
+      "pins": [
+        "L1.2",
+        "R1.1",
+        "C3.1",
+        "C4.1",
+        "J2.1"
+      ]
+    }
+  ],
+  "power_flags": [],
+  "notes": {}
+}

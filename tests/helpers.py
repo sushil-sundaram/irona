@@ -9,7 +9,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 SAMPLES = REPO / "projects"
-SOURCE_SUFFIXES = (".kicad_pcb", ".kicad_sch", "_netlist.json", "-lib-table")
+SOURCE_SUFFIXES = (".kicad_pcb", ".kicad_sch", "circuit.json", "-lib-table")
 
 
 class ProjectTestCase(unittest.TestCase):
@@ -29,8 +29,8 @@ class ProjectTestCase(unittest.TestCase):
             shutil.copytree(src / "libraries", self.project_dir / "libraries")
         self.pcb = next(self.project_dir.glob("*.kicad_pcb"))
         self.sch = next(self.project_dir.glob("*.kicad_sch"))
-        nl = list(self.project_dir.glob("*_netlist.json"))
-        self.netlist = nl[0] if nl else None
+        circuit = self.project_dir / "circuit.json"
+        self.circuit = circuit if circuit.exists() else None
 
     def tearDown(self):
         shutil.rmtree(self._tmp, ignore_errors=True)

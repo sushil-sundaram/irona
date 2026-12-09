@@ -14,7 +14,8 @@
 | §2.2 `rules build` / `rules check`, `drc --kicad`, `erc --kicad` | **Done** (2026-12-09). `irona/rules/`, `irona/kicad_cli.py`. |
 | §2.3 Assistant removal | **Done**. |
 | §3 rule packs | **Done** (2026-12-09), in TOML rather than YAML (KiCad's Python has `tomllib` but no PyYAML). See notes under §3. |
-| §4 onward | Not started. SimCraft limit line (§3) waits for §7. |
+| §4 `circuit.json` | **Done** (2026-12-09): `irona circuit export`, every reader switched, samples converted. Model format decided: TOML. The generator is not started. |
+| §5 onward | Not started. SimCraft limit line (§3) waits for §7. |
 
 ## 1. Fixes made earlier and then reverted
 
@@ -134,13 +135,25 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
     `erc.py`, `tests/helpers.py`): `{"components": [{"ref", "value", "footprint", "pins": {pin: net}}], "nets":
     [{"name", "pins": ["REF.PIN"]}], "power_flags": [net], "notes": {sheet: text}}`. `power_flags` come from the
     PWR_FLAG symbols in the KiCad netlist export.
+
+    **Built (2026-12-09).** `irona/circuit.py`, `irona circuit export PROJECT [--dry-run] [--force]`. The file also
+    carries `schema`, `source`, `lib_id` and `pin_info` (pin name and type as KiCad resolved them). Findings:
+    *   KiCad leaves power symbols (references starting `#`) out of its netlist, PWR_FLAG included. The export
+        renames `#FLG` references in a scratch copy of the project so the flags come out like parts, then drops them
+        and records their nets. Checked with kicad-cli 10.0.8 on `tests/data/flag_demo.kicad_sch`.
+    *   The samples' schematics do not embed their symbols, so KiCad exports them with every pin unresolved
+        (`Net-(C1-Pad??)`). `circuit export` refuses to write in that case (`CIRCUIT_NOT_WRITTEN`); the samples'
+        `circuit.json` files were converted from their hand-made `_netlist.json`. Fixing the sample schematics is
+        part of the generator work.
+    *   An old `<project>_netlist.json` is still read (converted in memory) when there is no `circuit.json`.
+    *   Net names are KiCad's: local labels carry the sheet path (`/VIN`), as on the board.
 *   Generator: the motion-controller project had a working one (`gen_sch.py`, `schroute.py`, `kilib.py`, `sexp.py`,
     `symgen.py`, `fpgen.py`, `project.py`, model in `circuit.py`, calculations in `notes.py`; placement in
-    `board.py`). That project was moved to the system trash on 2026-12-09 (`motion-controller`); restore its
-    `tools/` folder from the trash to reuse the code, otherwise this is rewritten from scratch.
-*   **Open decision — circuit model format.** (a) YAML data with a schema (calculations as numbers plus notes
-    text); (b) a Python module against an `irona.schematic.model` API (calculations stay as code, but Irona runs
-    user code).
+    `board.py`). That project was moved to the system trash on 2026-12-09 (`motion-controller`) and is no longer
+    there, so the generator is written from scratch.
+*   **Decided (2026-12-09): the circuit model is TOML data with a schema** (`circuit.toml`, read with `tomllib`),
+    not YAML and not a Python module. Calculations are stored as numbers plus notes text, and Irona never runs
+    user code. The schema and the generator are the next work in §4.
 *   "Hybrid" rule: the model generates the first schematic; after the first approval the `.kicad_sch` files are the
     truth, and Irona only edits them in place and re-derives `circuit.json`. Spike: a generated sheet and an Irona
     text edit must survive `kicad-cli sch erc` and a KiCad open-and-save with an unchanged netlist.

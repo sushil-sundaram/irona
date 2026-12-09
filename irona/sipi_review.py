@@ -36,12 +36,12 @@ class SIPIReviewer:
         self,
         pcb_path: Path,
         sch_path: Optional[Path] = None,
-        netlist_path: Optional[Path] = None,
+        circuit_path: Optional[Path] = None,
         sim_inputs: Optional[Dict[str, Any]] = None,
     ):
         self.pcb_path = Path(pcb_path).resolve()
         self.sch_path = Path(sch_path).resolve() if sch_path and Path(sch_path).exists() else None
-        self.netlist_path = Path(netlist_path).resolve() if netlist_path and Path(netlist_path).exists() else None
+        self.circuit_path = Path(circuit_path).resolve() if circuit_path and Path(circuit_path).exists() else None
 
         if not self.pcb_path.exists():
             raise FileNotFoundError(f"PCB file not found: {self.pcb_path}")
@@ -56,18 +56,17 @@ class SIPIReviewer:
                 sim_inputs.get("load_currents_A"), sim_inputs.get("power_dissipation_W")
             )
 
-        # Netlist / BOM
+        # Parts from circuit.json
         self.components: List[Dict[str, Any]] = []
         self.nets: Dict[int, str] = self.drc_engine.nets
         self._load_netlist()
 
     def _load_netlist(self) -> None:
-        if self.netlist_path and self.netlist_path.exists():
-            try:
-                nl = json.loads(self.netlist_path.read_text(encoding="utf-8"))
-                self.components = nl.get("components", [])
-            except Exception:
-                pass
+        from irona import circuit
+        try:
+            self.components = (circuit.read(self.circuit_path) or {}).get("components", [])
+        except (OSError, ValueError, circuit.CircuitError):
+            self.components = []
 
     # =========================================================================
     # 1. ALTIUM ACADEMY: SMPS HOT LOOP & EMI / LOOP INDUCTANCE

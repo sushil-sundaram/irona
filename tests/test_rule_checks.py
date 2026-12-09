@@ -12,7 +12,7 @@ class TestCleanBoard(ProjectTestCase):
         self.assertGreater(r["total_tracks"], 0)
 
     def test_erc_passes(self):
-        r = ERCEngine(self.sch, self.netlist).run_erc()
+        r = ERCEngine(self.sch, self.circuit).run_erc()
         self.assertEqual(r["status"], "PASS")
         self.assertGreater(r["total_symbols"], 0)
 

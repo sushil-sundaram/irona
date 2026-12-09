@@ -55,9 +55,9 @@ class DesignContext:
         if project.pcb:
             self._read_board(project.pcb)
             self.sources.append(project.pcb.name)
-        elif project.netlist:
-            self._read_netlist_json(project.netlist)
-            self.sources.append(project.netlist.name)
+        elif project.circuit:
+            self._read_circuit(project.load_circuit())
+            self.sources.append(project.circuit.name)
         self._finish()
 
     @classmethod
@@ -171,19 +171,18 @@ class DesignContext:
                 pin["name"] = pin["name"] or sexpr.value(sexpr.child(pad, "pinfunction"), default="")
                 pin["type"] = pin["type"] or sexpr.value(sexpr.child(pad, "pintype"), default="")
 
-    def _read_netlist_json(self, path: Path) -> None:
-        import json
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        for c in data.get("components", []):
+    def _read_circuit(self, data) -> None:
+        """Parts, pin names/types and nets from circuit.json (used when there is no board)."""
+        for c in (data or {}).get("components", []):
             comp = self.components.setdefault(c["ref"], self._blank(c["ref"]))
             comp["value"] = comp["value"] or c.get("value", "")
-            for p in c.get("pins", []):
-                comp["pins"].setdefault(p["num"], {"pad": p["num"], "name": p.get("name", ""), "type": "", "net": ""})
-        for net, nodes in data.get("nets", {}).items():
-            for n in nodes:
-                comp = self.components.get(n["ref"])
-                if comp and n["pin"] in comp["pins"]:
-                    comp["pins"][n["pin"]]["net"] = net
+            comp["footprint"] = comp["footprint"] or c.get("footprint", "")
+            for num, net in c.get("pins", {}).items():
+                info = c.get("pin_info", {}).get(num, {})
+                pin = comp["pins"].setdefault(num, {"pad": num, "name": "", "type": "", "net": ""})
+                pin["name"] = pin["name"] or info.get("name", "")
+                pin["type"] = pin["type"] or info.get("type", "")
+                pin["net"] = net or pin["net"]
 
     # ------------------------------------------------------------------ assembly
     @staticmethod

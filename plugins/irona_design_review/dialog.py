@@ -38,7 +38,7 @@ class Dialog(IronaDialog):
         pr = self.project
 
         def work():
-            sipi = SIPIReviewer(pr.pcb, pr.sch, pr.netlist, pr.load_sim_inputs()).generate_review_report()
+            sipi = SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report()
             circuit = CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review") if pr.sch else None
             return sipi, circuit
 

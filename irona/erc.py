@@ -37,7 +37,7 @@ DRIVER_TYPES = {"output", "bidirectional", "tri_state", "passive", "power_out", 
 class ERCEngine:
     """Schematic electrical rule checker."""
 
-    def __init__(self, schematic_path: Path, netlist_path: Optional[Path] = None):
+    def __init__(self, schematic_path: Path, circuit_path: Optional[Path] = None):
         from irona.design_context import DesignContext
         from irona.project import Project
 
@@ -46,9 +46,9 @@ class ERCEngine:
             raise FileNotFoundError(f"Schematic file not found: {self.schematic_path}")
         project = Project(self.schematic_path.parent)
         project.sch = self.schematic_path
-        if netlist_path:
-            project.netlist = Path(netlist_path).resolve()
-        self.netlist_path = project.netlist if project.netlist and project.netlist.exists() else None
+        if circuit_path:
+            project.circuit = Path(circuit_path).resolve()
+        self.circuit_path = project.circuit if project.circuit and project.circuit.exists() else None
 
         ctx = DesignContext(project)
         self.ref_counts = ctx.ref_counts
@@ -57,19 +57,24 @@ class ERCEngine:
              "pins": [{"num": p["pad"], "name": p["name"], "type": p["type"]} for p in c["pins"].values()]}
             for c in ctx.components.values()
         ]
+        self._pin_types = {(s["ref"], str(p["num"])): (p["type"] or "").lower() for s in self.symbols for p in s["pins"]}
         self.nets: Dict[str, List[Dict[str, Any]]] = {}
         self.power_flags: set = set()
-        if self.netlist_path:
+        if self.circuit_path:
+            from irona import circuit
             try:
-                data = json.loads(self.netlist_path.read_text(encoding="utf-8"))
-                self.nets = data.get("nets", {})
+                data = circuit.read(self.circuit_path)
+                self.nets = circuit.net_nodes(data)
                 self.power_flags = set(data.get("power_flags", []))
-            except (OSError, ValueError) as e:
-                logger.warning("Error reading netlist for ERC: %s", e)
+                for c in data.get("components", []):  # KiCad-resolved pin types fill gaps the libraries left
+                    for num, info in c.get("pin_info", {}).items():
+                        if info.get("type") and not self._pin_types.get((c["ref"], str(num))):
+                            self._pin_types[(c["ref"], str(num))] = info["type"].lower()
+            except (OSError, ValueError, circuit.CircuitError) as e:
+                logger.warning("Error reading circuit for ERC: %s", e)
         if not self.nets:  # fall back to the board's pad nets
             self.nets = {net: [{"ref": n["ref"], "pin": n["pad"]} for n in nodes] for net, nodes in ctx.nets.items()}
 
-        self._pin_types = {(s["ref"], str(p["num"])): (p["type"] or "").lower() for s in self.symbols for p in s["pins"]}
 
     def _types_on(self, pins: List[Dict[str, Any]]) -> List[tuple]:
         out = []
