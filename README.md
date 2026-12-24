@@ -90,7 +90,7 @@ python3 -m irona route critical PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
 python3 -m irona review PROJECT
-python3 -m irona docs   PROJECT [--out DIR]
+python3 -m irona docs   PROJECT [--out DIR] [--check]
 python3 -m irona mcp    [--project PROJECT]
 ```
 
@@ -186,6 +186,18 @@ max_temp_c = 85.0         # default 85
 
 `sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/` and used by the review and the design report until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
 
+### Documentation
+
+`irona docs` writes to `irona-out/docs/`: an index page, the design report, the schematic PDF, BOM and position CSVs, Gerbers and drill files, the fab ZIP and `design_notes.md` (sheet notes and SimCraft results, when there are any). The fab ZIP is what goes to the fab.
+
+KiBot adds, under `kibot/`: an interactive HTML BOM, top and bottom 3D renders and a STEP model. Irona uses a `kibot` on `PATH`, or Docker or Podman with the pinned image, which it never downloads by itself:
+
+```bash
+docker pull ghcr.io/inti-cmnb/kicad10_auto_full@sha256:96e75f885b15617c6b38aef11db7856a93f4367cab7a0b6c2b30465557619330
+```
+
+For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_12v_3v3_top.png`, `renders/buck_12v_3v3_bottom.png` and `3d/buck_12v_3v3.step`. With `--check`, `irona docs` exits 1 when KiBot fails.
+
 ### Routing
 
 `route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted.
@@ -252,7 +264,7 @@ Results are first-order engineering estimates intended to catch problems early. 
 python3 -m unittest discover -s tests -t .
 ```
 
-The tests run against the sample projects in `projects/`. `buck_12v_3v3` is a clean reference design; `test_proj` contains deliberate DRC violations. GitHub Actions runs the tests and the simulation and rule-check gates on every push, and builds fabrication outputs with KiBot using `config/kibot.yaml`.
+The tests run against the sample projects in `projects/`. `buck_12v_3v3` is a clean reference design; `test_proj` contains deliberate DRC violations. GitHub Actions runs the tests and the simulation and rule-check gates on every push, and builds the documentation with `irona docs --check` in a pinned KiBot image.
 
 ### Repository layout
 
@@ -275,7 +287,6 @@ irona/                  core library (standard library only)
 plugins/irona_*/        KiCad action plugins, one per tool
 projects/               sample projects used by the tests
 tests/                  unit tests
-config/kibot.yaml       KiBot configuration used in CI
 graphify-out/           generated code knowledge graph
 install_kicad_plugins.py
 ```
@@ -283,7 +294,7 @@ install_kicad_plugins.py
 ## Acknowledgements
 
 - [kicad-happy](https://github.com/aklofas/kicad-happy) by aklofas: the circuit review uses its analyzers, vendored in `irona/happy/`. See that project for its licence terms.
-- [KDT_Hierarchical_KiBot](https://github.com/nguyen-v/KDT_Hierarchical_KiBot) by nguyen-v: the KiBot documentation and fabrication configuration in `config/kibot.yaml` follows its approach.
+- [KDT_Hierarchical_KiBot](https://github.com/nguyen-v/KDT_Hierarchical_KiBot) by nguyen-v: an inspiration for how Irona uses KiBot; its drawing templates are not included.
 
 ## License
 

@@ -204,6 +204,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 8. Documentation
 
+*   **Done differently** (design: `superpowers/specs/2026-12-24-docs-design.md`): one small configuration,
+    `irona/kibot.yaml`, run by `irona docs`. The KDT templates were not taken.
 *   `irona docs` runs KiBot (Docker image, pinned digest) with the KDT_Hierarchical_KiBot configuration copied into
     `irona/docs_kdt/` with its licence. Remove the courtyard-error filter from `config/kibot.yaml`. Record the
     output file list from the first good run. Design notes come from `circuit.json` notes and result files.

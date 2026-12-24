@@ -309,7 +309,7 @@ def cmd_docs(args) -> int:
 
     out = DocumentationGenerator(args.project, Path(args.out) if args.out else None).build_all()
     print(json.dumps(out, indent=2, default=str))
-    return 0
+    return 1 if args.check and out["failed"] else 0
 
 
 def cmd_mcp(args) -> int:
@@ -422,6 +422,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("docs", help="report, schematic PDF, Gerbers, BOM and fab package")
     p.add_argument("project", type=Path)
     p.add_argument("--out", help="output folder (default PROJECT/irona-out/docs)")
+    p.add_argument("--check", action="store_true", help="exit 1 if KiBot failed")
     p.set_defaults(func=cmd_docs)
 
 

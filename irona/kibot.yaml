@@ -1,0 +1,36 @@
+# The KiBot outputs `irona docs` adds to what kicad-cli makes itself (Gerbers, drill, positions, schematic PDF).
+kibot:
+  version: 1
+
+outputs:
+  - name: ibom
+    comment: Interactive HTML BOM
+    type: ibom
+    dir: ibom
+    options:
+      highlight_pin1: all
+      dark_mode: true
+
+  - name: render_top
+    comment: 3D render, top
+    type: render_3d
+    dir: renders
+    options:
+      output: "%f_top.%x"
+      view: top
+
+  - name: render_bottom
+    comment: 3D render, bottom
+    type: render_3d
+    dir: renders
+    options:
+      output: "%f_bottom.%x"
+      view: bottom
+
+  - name: step
+    comment: STEP model of the assembled board
+    type: export_3d
+    dir: 3d
+    options:
+      output: "%f.%x"
+      format: step
