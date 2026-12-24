@@ -1,0 +1,17 @@
+# Pinned routers. `irona route install` checks each download against its SHA-256.
+
+[freerouting]
+url = "https://github.com/freerouting/freerouting/releases/download/v2.6.0/freerouting-2.6.0.jar"
+sha256 = "a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729"
+
+[krt]  # https://github.com/drandyhaas/KiCadRoutingTools (MIT)
+version = "0.24.19"
+url = "https://github.com/drandyhaas/KiCadRoutingTools/releases/download/v0.24.19/KiCadRoutingTools-0.24.19.zip"
+sha256 = "4f059c2faf3142e216d2ab1b9fccfc2b28ca20db49445c1b17b547f411f83032"
+packages = ["numpy==2.5.5", "scipy==1.18.1", "shapely==2.2.0"]
+
+[orthoroute]  # https://github.com/bbenchoff/OrthoRoute (MIT)
+version = "1.0.0"
+url = "https://github.com/bbenchoff/OrthoRoute/archive/refs/tags/v1.0.0.tar.gz"
+sha256 = "025954995a6d94b3b73f812ca37bcf5f8c1850df60dc0b39805ebc3bc4510cba"
+packages = ["psutil", "cupy-cuda13x==14.3.0", "nvidia-cuda-runtime==13.5.76", "nvidia-cuda-nvrtc==13.5.79"]

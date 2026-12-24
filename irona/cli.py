@@ -241,6 +241,22 @@ def cmd_board(args) -> int:
     return contract.run(name, args.project, engine, args.out)
 
 
+def cmd_route(args) -> int:
+    """irona route critical / auto / install."""
+    from irona import contract
+    from irona.route import commands
+
+    if args.route_command == "install":
+        return contract.run("route install", ".", lambda: commands.install(args.orthoroute), args.out)
+
+    def engine():
+        if args.route_command == "critical":
+            return commands.route_critical(args.project, args.force, args.dry_run)
+        return commands.route_auto(args.project, args.router, args.force, args.dry_run)
+
+    return contract.run(f"route {args.route_command}", args.project, engine, args.out)
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -346,6 +362,23 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="place even though the board has tracks (a copy is kept)")
     p.add_argument("--out", help="write the result file here")
     p.set_defaults(func=cmd_board)
+
+    p = sub.add_parser("route", help="route the board")
+    routes = p.add_subparsers(dest="route_command", required=True)
+    for name, text in (("critical", "route and lock the critical nets (KiCadRoutingTools)"),
+                       ("auto", "route the rest (Freerouting, or OrthoRoute first on large boards)")):
+        r = routes.add_parser(name, help=text)
+        r.add_argument("project", help="project folder")
+        r.add_argument("--dry-run", action="store_true", help="route and report without writing the board")
+        r.add_argument("--force", action="store_true", help="replace existing tracks (a copy is kept)")
+        r.add_argument("--out", help="write the result file here")
+        if name == "auto":
+            r.add_argument("--router", choices=("auto", "freerouting", "orthoroute"), default="auto")
+        r.set_defaults(func=cmd_route)
+    r = routes.add_parser("install", help="download the pinned routers")
+    r.add_argument("--orthoroute", action="store_true", help="also OrthoRoute and its GPU libraries")
+    r.add_argument("--out", help="write the result file here")
+    r.set_defaults(func=cmd_route)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)
