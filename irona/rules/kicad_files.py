@@ -95,19 +95,23 @@ def render_dru(rs: RuleSet) -> str:
         if side == "inner" and rs.layers <= 2:
             continue
         g = lambda key: rs.get(f"{key}_{side}_mm")  # noqa: E731
+        # KiCad ignores (layer inner) on edge clearance and via sizes: it applies the first to F.Cu and B.Cu too
+        # and the others to no through via. For those, inner items are picked by a condition instead.
+        def on(extra: str = "") -> List[str]:
+            if side == "outer":
+                return ["(layer outer)"] + ([f'(condition "{extra}")'] if extra else [])
+            return [f'(condition "{extra + " && " if extra else ""}A.existsOnLayer(\'In*.Cu\')")']
         if g("min_clearance") is not None:
             rule(f"copper clearance, {side}", f"(layer {side})", f"(constraint clearance (min {_mm(rs.clearance(side == 'outer'))}))")
         if g("min_track_width") is not None:
             rule(f"track width, {side}", f"(layer {side})", f"(constraint track_width (min {_mm(g('min_track_width'))}))")
         if g("min_annular_ring") is not None:
-            rule(f"annular ring, {side}", f"(layer {side})", f"(constraint annular_width (min {_mm(g('min_annular_ring'))}))")
+            rule(f"annular ring, {side}", *on(), f"(constraint annular_width (min {_mm(g('min_annular_ring'))}))")
         if g("min_via_diameter") is not None:
-            rule(f"via diameter, {side}", f"(layer {side})", "(condition \"A.Type == 'Via'\")",
+            rule(f"via diameter, {side}", *on("A.Type == 'Via'"),
                  f"(constraint via_diameter (min {_mm(g('min_via_diameter'))}))")
         if g("min_edge_clearance") is not None:
-            # KiCad ignores (layer inner) on edge clearance and would apply this to F.Cu and B.Cu too.
-            where = "(layer outer)" if side == "outer" else "(condition \"A.existsOnLayer('In*.Cu')\")"
-            rule(f"edge clearance, {side}", where, f"(constraint edge_clearance (min {_mm(g('min_edge_clearance'))}))")
+            rule(f"edge clearance, {side}", *on(), f"(constraint edge_clearance (min {_mm(g('min_edge_clearance'))}))")
     if rs.get("min_via_drill_mm") is not None:
         rule("via drill", "(condition \"A.Type == 'Via'\")", f"(constraint hole_size (min {_mm(rs.get('min_via_drill_mm'))}))")
     if rs.get("min_hole_to_hole_mm") is not None:
