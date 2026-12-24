@@ -82,6 +82,8 @@ python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona sch build PROJECT [--model FILE] [--dry-run] [--force] [--out FILE]
+python3 -m irona board init PROJECT [--dry-run] [--force] [--out FILE]
+python3 -m irona place PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
 python3 -m irona review PROJECT
 python3 -m irona docs   PROJECT [--out DIR]
@@ -127,6 +129,37 @@ pins = [
 ```
 
 Irona draws it as a box, saves it in `libraries/symbols/irona_generated.kicad_sym`, and asks you to check its pin numbers. Before writing anything it has KiCad read the netlist back and compares it with the model. An existing schematic is replaced only with `--force`, which keeps a copy in `irona-out/sch-backup/`. It needs `kicad-cli` and KiCad's symbol libraries.
+
+### Making and placing a board
+
+`board init` makes `<project>.kicad_pcb` from `circuit.json` and `board.toml`: outline, layers, every footprint with its nets, mounting holes, zones and the rule files. `place` then moves the parts: fixed parts, edge connectors, the main ICs with their power loops and decoupling, then the rest. Both settings files are optional; coordinates are mm from the outline's top-left corner.
+
+```toml
+# board.toml
+size = [40.0, 30.0]          # omit to size from the parts
+layers = 2                   # 2 or 4
+[holes]
+footprint = "MountingHole:MountingHole_3.2mm_M3"
+inset = 4.0
+[[zone]]
+net = "GND"
+layers = ["F.Cu", "B.Cu"]
+[[keepout]]
+rect = [30.0, 0.0, 40.0, 8.0]
+```
+
+```toml
+# placement.toml
+fixed = { J1 = [3.0, 15.0, 90] }    # x, y, rotation
+edge = { J2 = "right" }
+anchors = { C1 = ["U1", "VIN"] }    # next to U1's pin on VIN
+hot_loop = ["C2", "L1"]
+halo_mm = { L1 = 1.0 }
+groups = { input = ["J1", "C1"] }
+group_order = ["input"]
+```
+
+An existing board is replaced only with `--force`, and a board with tracks is placed only with `--force`; a copy is kept in `irona-out/board-backup/`. Both commands need KiCad (they write the board with its `pcbnew`). Nothing is routed.
 
 ### Rule packs
 

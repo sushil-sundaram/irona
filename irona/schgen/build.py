@@ -175,7 +175,11 @@ def build(project_dir: Path, model_path: Optional[Path] = None, force: bool = Fa
     if dry_run:
         return findings, data
 
-    backup = project_dir / "irona-out" / "sch-backup" / time.strftime("%Y%m%d-%H%M%S")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup, n = project_dir / "irona-out" / "sch-backup" / stamp, 1
+    while backup.exists():  # two runs in one second must not overwrite the earlier copy
+        n += 1
+        backup = backup.with_name(f"{stamp}-{n}")
     for t in existing:
         backup.mkdir(parents=True, exist_ok=True)
         shutil.copy2(project_dir / t, backup / t)
