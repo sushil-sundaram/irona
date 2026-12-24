@@ -1,0 +1,24 @@
+# `irona sim dc` and `irona sim thermal` read this.
+ambient_c = 25.0
+convection_w_m2k = 15.0
+
+[[load]]
+from = "J1.1"
+to = "U1.3"
+current_a = 0.61
+
+[[load]]
+from = "U1.2"
+to = "L1.1"
+current_a = 2.0
+
+[[load]]
+from = "L1.2"
+to = "J2.1"
+current_a = 2.0
+
+[part.U1]
+power_w = 0.35
+
+[part.L1]
+power_w = 0.15

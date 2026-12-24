@@ -23,6 +23,7 @@ from typing import Dict, List, Any, Tuple, Optional
 
 
 from irona.drc import DRCEngine
+from irona.sim.commands import latest
 from irona.simulation import BoardSimulator
 
 
@@ -219,22 +220,48 @@ class SIPIReviewer:
         pi = (self.physics_report or {}).get("power_integrity", {})
         max_j = pi.get("max_current_density_A_mm2", 0.0)
         max_vdrop = pi.get("max_voltage_drop_mv", 0.0)
+        judged, source = self.physics_report is not None, ""
+        estimate = pi.get("nets", {})
+        drop_high = {net: v["voltage_drop_mV"] > 50.0 for net, v in estimate.items()}
 
-        if self.physics_report is None:
+        # SimCraft's solution of the same board replaces the closed-form estimate. Current density is the value
+        # along the tracks; its peak at a pad corner is a singularity of the model, not a limit to judge.
+        loads = (latest(self.pcb_path.parent)["dc"] or {}).get("loads")
+        no_figure: List[str] = []
+        if loads:
+            # A net is covered when SimCraft ran it at no less than the estimate's current; the rest keep the estimate.
+            covered = {x["net"] for x in loads
+                       if x["current_a"] >= estimate.get(x["net"], {}).get("load_current_A", 0.0) * 0.999}
+            rest = [v for net, v in estimate.items() if net not in covered]
+            densities = [x["track_current_density_a_per_mm2"] for x in loads
+                         if x["track_current_density_a_per_mm2"] is not None]
+            densities += [v["max_current_density_A_mm2"] for v in rest]
+            no_figure = [f"{x['from']} to {x['to']}" for x in loads if x["track_current_density_a_per_mm2"] is None]
+            max_j = max(densities, default=None)
+            max_vdrop = max([x["voltage_drop_mv"] for x in loads] + [v["voltage_drop_mV"] for v in rest])
+            drop_high = {net: high for net, high in drop_high.items() if net not in covered}
+            for x in loads:
+                drop_high[x["net"]] = drop_high.get(x["net"], False) or x["voltage_drop_mv"] > x["max_drop_mv"]
+            judged, source = True, " (SimCraft)"
+        if no_figure:
+            findings.append(f"Current density is not judged for {', '.join(no_figure)}: the current runs in zones or "
+                            f"pads (see `irona sim dc` for the peak).")
+
+        if not judged or max_j is None:
             pass  # no load currents configured: nothing to judge
         elif max_j <= 35.0:
-            findings.append(f"✅ Power trace current density ({max_j:.1f} A/mm²) complies with IPC-2152 / IPC-2221 thermal limits (<= 35.0 A/mm² for 1oz Cu).")
+            findings.append(f"✅ Power trace current density ({max_j:.1f} A/mm²) complies with IPC-2152 / IPC-2221 thermal limits (<= 35.0 A/mm² for 1oz Cu){source}.")
         else:
             score -= 20
-            findings.append(f"⚠️ High current density ({max_j:.1f} A/mm² > 35.0 A/mm²). Widen copper traces to maintain IPC-2152 thermal derating.")
+            findings.append(f"⚠️ High current density ({max_j:.1f} A/mm² > 35.0 A/mm²). Widen copper traces to maintain IPC-2152 thermal derating{source}.")
 
-        if self.physics_report is None:
+        if not judged:
             pass
-        elif max_vdrop <= 50.0:
-            findings.append(f"✅ Maximum DC IR drop ({max_vdrop:.2f} mV) is within the 50 mV limit.")
+        elif not any(drop_high.values()):
+            findings.append(f"✅ Maximum DC IR drop ({max_vdrop:.2f} mV) is within its limit{source}.")
         else:
             score -= 15
-            findings.append(f"❌ High DC IR drop ({max_vdrop:.2f} mV > 50 mV). Excessive resistive loss across power conductors.")
+            findings.append(f"❌ High DC IR drop (up to {max_vdrop:.2f} mV, over its limit). Excessive resistive loss across power conductors{source}.")
 
         return {
             "name": "IPC-2221 Generic Design & Thermal Standards",

@@ -189,6 +189,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 7. Simulation through SimCraft
 
+*   **Done:** `sim dc` and `sim thermal` (design: `superpowers/specs/2026-12-24-sim-design.md`). The ±10 % condition
+    below was dropped, and `sim emi` is still to do.
 *   Irona does not solve fields. `sim thermal` and `sim dc` use SimCraft's existing `import_kicad` and `pcb_dc`
     through `pysimcraft.connect()` (exit 10 with "start SimCraft once" if `~/.config/simcraft/token` is missing).
 *   `sim emi` needs SimCraft work: board import into FDTD, ground-plane setup, broadband source and emissions

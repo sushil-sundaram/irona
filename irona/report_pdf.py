@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from irona import theme
 from irona.project import Project
+from irona.sim.commands import latest
 
 ACCENT = theme.hex_to_unit_rgb(theme.PURPLE)
 HEADER_BG = theme.hex_to_unit_rgb(theme.BACKGROUND)
@@ -329,7 +330,9 @@ class DesignReportPDF:
                 data["errors"].append(f"{key}: {e}")
 
         sim_inputs = pr.load_sim_inputs()
+        data["simcraft"] = {"dc": None, "thermal": None}
         if pr.pcb:
+            attempt("simcraft", lambda: latest(pr.dir))
             attempt("drc", lambda: DRCEngine(pr.pcb).run_drc())
             attempt("sipi", lambda: SIPIReviewer(pr.pcb, pr.sch, pr.circuit, sim_inputs).generate_review_report())
             if sim_inputs and sim_inputs.get("load_currents_A"):
@@ -400,10 +403,21 @@ class DesignReportPDF:
             rows.append(["ERC", f"{e['error_count']} errors, {e['warning_count']} warnings", self._status(e["error_count"] == 0)])
         if d.get("drc") is not None:
             rows.append(["DRC", f"{d['drc']['error_count']} violations", self._status(d["drc"]["error_count"] == 0)])
+        sc = d.get("simcraft") or {}
+        dc, thermal = sc.get("dc"), sc.get("thermal")
+        if dc:
+            rows.append(["DC (SimCraft)", f"IR drop up to {max((x['voltage_drop_mv'] for x in dc['loads']), default=0):.1f} mV",
+                         self._status(dc["status"] == "pass")])
+        if thermal:
+            rows.append(["Thermal (SimCraft)", f"hottest point {thermal['board_max_c']} C",
+                         self._status(thermal["status"] == "pass")])
         if d.get("sim") is not None:
             s = d["sim"]
-            rows.append(["Simulation", f"IR drop {s['power_integrity']['max_voltage_drop_mv']} mV, hotspot {s['thermal']['max_junction_temp_c']} C", s["status"]])
-        else:
+            parts = [] if dc else [f"IR drop {s['power_integrity']['max_voltage_drop_mv']} mV"]
+            parts += [] if thermal else [f"hotspot {s['thermal']['max_junction_temp_c']} C"]
+            if parts:
+                rows.append(["Simulation", ", ".join(parts), s["status"]])
+        elif not (dc or thermal):
             rows.append(["Simulation", "No load currents configured (run the Simulator plugin)", "SKIPPED"])
         if d.get("sipi") is not None:
             r = d["sipi"]
@@ -435,18 +449,47 @@ class DesignReportPDF:
         pdf.add_table(["Check", "Type", "Detail"], rows, [50, 110, 372])
 
     def _simulation(self, pdf: "PureVectorPDF", d: Dict[str, Any]) -> None:
+        sc = d.get("simcraft") or {}
+        dc, thermal = sc.get("dc"), sc.get("thermal")
+        if dc:
+            pdf.add_section_header("DC simulation", "SimCraft: voltage drop and current density along each path")
+            pdf.add_table(["Path", "Net", "Current (A)", "Drop (mV)", "J (A/mm2)"],
+                          [[f"{x['from']} to {x['to']}", x["net"], f"{x['current_a']:g}", f"{x['voltage_drop_mv']:.1f}",
+                            "-" if x["track_current_density_a_per_mm2"] is None
+                            else f"{x['track_current_density_a_per_mm2']:.0f}"] for x in dc["loads"]])
+        if thermal:
+            pdf.add_section_header("Thermal simulation", f"SimCraft: steady state at {thermal['ambient_c']:g} C ambient")
+            pdf.add_table(["Part", "Power (W)", "Temperature (C)", "Limit (C)"],
+                          [[ref, f"{p['power_w']:g}", f"{p['temp_c']}", f"{p['max_temp_c']:g}"]
+                           for ref, p in thermal["parts"].items()])
         s = d.get("sim")
         if s is None:
             return
-        pdf.add_section_header("Simulation", "Closed-form DC IR drop, current density and lumped thermal estimate")
+        # the estimate still speaks for the nets and temperatures SimCraft did not cover
+        net_rows = s["power_integrity"]["nets"]
+        covered = {x["net"] for x in (dc or {}).get("loads", [])
+                   if x["current_a"] >= net_rows.get(x["net"], {}).get("load_current_A", 0.0) * 0.999}
+        if dc and set(net_rows) <= covered:
+            drop_table = False
+        else:
+            drop_table = True
+        if not drop_table and thermal:
+            return
+        dc = None if drop_table else dc
+        estimated = [name for name, have in (("DC IR drop and current density", dc), ("lumped thermal", thermal)) if not have]
+        pdf.add_section_header("Estimate", "Closed-form " + " and ".join(estimated) + " estimate")
         rows = [[net, f"{v['load_current_A']:g}", f"{v['trace_resistance_mOhm']}", f"{v['voltage_drop_mV']}", f"{v['max_current_density_A_mm2']}"]
-                for net, v in s["power_integrity"]["nets"].items()]
-        pdf.add_table(["Net", "Current (A)", "R (mOhm)", "Drop (mV)", "J (A/mm2)"], rows)
-        t = s["thermal"]
-        pdf.add_table(["Ambient (C)", "Hotspot (C)", "Rise (C)", "Power (W)", "Theta (C/W)"],
-                      [[f"{t['ambient_temp_c']}", f"{t['max_junction_temp_c']}", f"{t['delta_temp_c']}", f"{t['total_power_dissipation_w']}", f"{t['theta_ja_c_per_w']}"]])
+                for net, v in net_rows.items() if not (drop_table and net in covered)]
+        if not dc:
+            pdf.add_table(["Net", "Current (A)", "R (mOhm)", "Drop (mV)", "J (A/mm2)"], rows)
+        if not thermal:
+            t = s["thermal"]
+            pdf.add_table(["Ambient (C)", "Hotspot (C)", "Rise (C)", "Power (W)", "Theta (C/W)"],
+                          [[f"{t['ambient_temp_c']}", f"{t['max_junction_temp_c']}", f"{t['delta_temp_c']}", f"{t['total_power_dissipation_w']}", f"{t['theta_ja_c_per_w']}"]])
         for msg in s["layout_feedback"]:
-            pdf.add_callout(msg, label=s["status"], status=s["status"])
+            topic_done = thermal if msg.startswith("Hotspot") else (dc and msg.startswith(("IR drop", "Current density")))
+            if not topic_done and not (msg.startswith("All checked") and (dc or thermal)):
+                pdf.add_callout(msg, label=s["status"], status=s["status"])
 
     def _sipi(self, pdf: "PureVectorPDF", d: Dict[str, Any]) -> None:
         r = d.get("sipi")
