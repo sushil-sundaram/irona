@@ -167,6 +167,8 @@ class TestCommands(Tmp):
         with (d / "board.toml").open("a") as f:
             f.write('\n[holes]\nfootprint = "MountingHole:MountingHole_3.2mm_M3"\n')
         findings, _ = commands.board_init(d, force=True)
+        pro = json.loads((d / "buck_12v_3v3.kicad_pro").read_text())
+        self.assertEqual(pro["net_settings"]["classes"][0]["name"], "Default")
         self.assertIn("BOARD_WRITTEN", [f["code"] for f in findings], findings)
         self.assertTrue(list((d / "irona-out" / "board-backup").rglob("*.kicad_pcb")))
         findings, data = commands.place_board(d)

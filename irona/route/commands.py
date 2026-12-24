@@ -1,0 +1,294 @@
+"""`irona route critical` and `irona route auto`. Routers work on copies in a scratch folder; only tracks and vias
+come back to the project's board."""
+
+import fnmatch
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from irona import circuit, kicad_cli
+from irona.board import Board
+from irona.contract import MissingInput, finding, scratch_dir
+from irona.layout import settings as layout_settings
+from irona.layout.commands import _backup, _kicad_python, _project
+from irona.rules.kicad_files import netclass_values
+from irona.route import exchange, select, tools
+
+Findings = List[Dict[str, Any]]
+CLASHES = ("KICAD_SHORTING_ITEMS", "KICAD_CLEARANCE", "KICAD_TRACKS_CROSSING")
+MAX_PASSES = 20  # Freerouting's own pass limit
+
+
+def nets_in(description: str, known: List[str]) -> List[str]:
+    """The known nets named in KiCad's item descriptions (`Track [NET] on F.Cu`), in the order they appear.
+    Matching whole `[name]` strings copes with names that hold brackets themselves."""
+    return sorted((n for n in known if f"[{n}]" in description), key=lambda n: description.index(f"[{n}]"))
+
+
+class Job:
+    """One project's board, its settings and a scratch copy to work on."""
+
+    def __init__(self, project_dir: Path):
+        self.project, name, self.data = _project(project_dir)
+        self.pcb = self.project / f"{name}.kicad_pcb"
+        self.pro = self.project / f"{name}.kicad_pro"
+        if not self.pcb.exists():
+            raise MissingInput(f"{self.pcb} not found: run `irona board init` first")
+        self.cfg = select.load_settings(self.project)
+        self.board = Board(self.pcb)
+        self.layers = len(self.board.copper_layers)
+        self.zone_nets = {z["net_name"] for z in self.board.zones if z["net_name"]}
+        self.work = scratch_dir("irona-route-")
+        self.copy = self.work / self.pcb.name
+        for extra in (self.pcb, self.pro, self.project / f"{name}.kicad_dru"):
+            if extra.exists():
+                shutil.copy2(extra, self.work / extra.name)
+
+        sim = self.project / "irona-sim.json"
+        currents = json.loads(sim.read_text(encoding="utf-8")).get("load_currents_A", {}) if sim.exists() else {}
+        self.currents = {n: float(a) for n, a in currents.items()}
+        self.rules = self._rules()
+
+    def _rules(self) -> Dict[str, float]:
+        """The Default net class, raised to the board minimums."""
+        pro = json.loads(self.pro.read_text(encoding="utf-8")) if self.pro.exists() else {}
+        classes = (pro.get("net_settings") or {}).get("classes") or []
+        default = next((c for c in classes if c.get("name") == "Default"), {})
+        mins = ((pro.get("board") or {}).get("design_settings") or {}).get("rules") or {}
+        floor = {"clearance": "min_clearance", "track_width": "min_track_width",
+                 "via_diameter": "min_via_diameter", "via_drill": "min_through_hole_diameter"}
+        base = {"clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
+        return {k: max(float(default.get(k) or v), float(mins.get(floor[k]) or 0)) for k, v in base.items()}
+
+    def _class_width(self, net: str) -> float:
+        """The widest track of the net classes this net is assigned to."""
+        classes, patterns = netclass_values(self.pro)
+        pro = json.loads(self.pro.read_text(encoding="utf-8")) if self.pro.exists() else {}
+        assigned = ((pro.get("net_settings") or {}).get("netclass_assignments") or {}).get(net) or []
+        names = [assigned] if isinstance(assigned, str) else list(assigned)
+        names += [cls for pattern, cls in patterns if fnmatch.fnmatchcase(net, pattern)]
+        return max([float(classes.get(n, {}).get("track_width") or 0) for n in names], default=0.0)
+
+    def width(self, net: str) -> float:
+        need = select.width_for(self.currents.get(net, 0), self.cfg["temp_rise_c"], 1.0)
+        return max(self.rules["track_width"], self._class_width(net), need)
+
+    def edit(self, out: str, **spec) -> Path:
+        """Applies copper changes to the scratch board, writing `out` beside it."""
+        dest = self.work / out / self.pcb.name
+        dest.parent.mkdir(exist_ok=True)
+        for extra in self.work.glob("*.kicad_[pd]r[ou]"):
+            shutil.copy2(extra, dest.parent / extra.name)
+        script = self.work / "kicad_script.py"
+        shutil.copy2(Path(__file__).with_name("kicad_script.py"), script)
+        (self.work / "spec.json").write_text(json.dumps({"board": str(self.copy), "out": str(dest), **spec}),
+                                             encoding="utf-8")
+        r = subprocess.run(_kicad_python([self.work]) + [str(script), str(self.work / "spec.json")],
+                           capture_output=True, text=True, timeout=900)
+        if r.returncode != 0 or not dest.exists():
+            msg = "\n".join(l for l in (r.stderr + r.stdout).splitlines() if "Gtk" not in l).strip()
+            raise RuntimeError(f"KiCad could not change the board (exit {r.returncode}): {msg[-600:]}")
+        shutil.copy2(dest, self.copy)
+        return dest
+
+    def check(self) -> Tuple[Findings, Dict[str, List[float]]]:
+        """(KiCad's errors, {unrouted net: position}) for the scratch board."""
+        found, _ = kicad_cli.drc(self.copy)
+        known = sorted({p["net_name"] for p in self.board.pads if p["net_name"]})
+        errors = [f for f in found if f["bucket"] == "your_call" and f["code"] != "KICAD_UNCONNECTED_ITEMS"]
+        open_nets: Dict[str, List[float]] = {}
+        for f in found:
+            if f["code"] == "KICAD_UNCONNECTED_ITEMS":
+                for net in nets_in(f["ref"], known)[:1]:
+                    open_nets.setdefault(net, f.get("at"))
+        return errors, open_nets
+
+    def write(self) -> None:
+        _backup(self.project, self.pcb)
+        shutil.copy2(self.copy, self.pcb)
+
+
+def _unrouted(open_nets: Dict[str, List[float]], wanted=None) -> Findings:
+    return [finding(net, "UNROUTED", "your_call", "Not fully connected.", at=at)
+            for net, at in sorted(open_nets.items()) if wanted is None or net in wanted]
+
+
+def _settings_findings(e: select.SettingsError) -> Findings:
+    return [finding("routing.toml", "ROUTE_SETTINGS_INVALID", "your_call", p) for p in e.problems]
+
+
+def _has_tracks(job: Job, count: int) -> Findings:
+    return [finding(job.pcb.name, "BOARD_HAS_TRACKS", "your_call",
+                    f"The board already has {count} tracks or vias; use --force to replace them (a copy is kept).")]
+
+
+def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    try:
+        job = Job(project_dir)
+    except select.SettingsError as e:
+        return _settings_findings(e), {}
+    existing = len(job.board.tracks) + len(job.board.vias)
+    if existing and not force:
+        return _has_tracks(job, existing), {}
+    place_file = job.project / "placement.toml"
+    hot: List[str] = []
+    if place_file.exists():
+        try:
+            refs = [c["ref"] for c in job.data["components"]]
+            hot = layout_settings.load_placement(place_file, refs).hot_loop
+        except layout_settings.SettingsError as e:
+            return [finding("placement.toml", "ROUTE_SETTINGS_INVALID", "your_call", p) for p in e.problems], {}
+    nets = select.critical_nets(job.data["components"], job.currents, hot, job.zone_nets, job.cfg["critical"],
+                                job.cfg["min_current_a"])
+    info: Dict[str, Any] = {"nets": nets, "written": False}
+    if not nets:
+        return [finding("", "NO_CRITICAL_NETS", "suggested", "No net is critical; nothing to do.")], info
+
+    script, python = tools.krt_script(), tools.python()
+    if existing:
+        job.edit("clean", remove="all")
+    source = job.work / "source.kicad_pcb"
+    shutil.copy2(job.copy, source)
+    for extra in job.work.glob("*.kicad_[pd]r[ou]"):
+        shutil.copy2(extra, source.with_suffix(extra.suffix))
+    routed = job.work / "krt" / job.pcb.name
+    routed.parent.mkdir()
+    r = job.rules
+    cmd = [python, "-B", str(script), str(source), str(routed), "--nets", *nets, "--layers", "F.Cu", "B.Cu",
+           "--power-nets", *nets, "--power-nets-widths", *[f"{job.width(n):g}" for n in nets],
+           "--track-width", f"{r['track_width']:g}", "--clearance", f"{r['clearance']:g}",
+           "--via-size", f"{r['via_diameter']:g}", "--via-drill", f"{r['via_drill']:g}",
+           "--escalation", "off", "--board-edge-clearance", f"{r['clearance']:g}", "--no-stub-layer-swap"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=job.cfg["time_limit_s"], cwd=job.work)
+    except subprocess.TimeoutExpired:
+        return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
+                        f"KiCadRoutingTools did not finish in {job.cfg['time_limit_s']} s; board unchanged.")], info
+    if proc.returncode != 0 or not routed.exists():
+        raise RuntimeError(f"KiCadRoutingTools failed (exit {proc.returncode}): {(proc.stdout + proc.stderr)[-600:]}")
+
+    copper = exchange.new_copper(source, routed)
+    info.update(tracks=len(copper["tracks"]), vias=len(copper["vias"]),
+                widths_mm={n: job.width(n) for n in nets})
+    job.edit("locked", lock=True, **copper)
+    errors, open_nets = job.check()
+    findings = errors + _unrouted(open_nets, set(nets))
+    done = [n for n in nets if n not in open_nets]
+    findings.append(finding(job.pcb.name, "ROUTED", "suggested",
+                            f"Routed and locked {len(done)} of {len(nets)} critical nets: {', '.join(done) or 'none'}."))
+    if not dry_run:
+        job.write()
+        info["written"] = True
+    return findings, info
+
+
+def _freerouting(job: Job) -> Optional[Findings]:
+    """Routes what is left on the scratch board. Returns findings only when it could not."""
+    jar, java = tools.freerouting_jar(), tools.java()
+    dsn, ses = job.work / "board.dsn", job.work / "board.ses"
+    job.edit("dsn", dsn=str(dsn))
+    try:
+        proc = subprocess.run([java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
+                               "-mp", str(MAX_PASSES), "--router.automatic_neckdown=false"],  # no thinner than the rules
+                              capture_output=True, text=True,
+                              timeout=job.cfg["time_limit_s"], cwd=job.work)
+    except subprocess.TimeoutExpired:
+        return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
+                        f"Freerouting did not finish in {job.cfg['time_limit_s']} s; board unchanged.")]
+    if not ses.exists():
+        raise RuntimeError(f"Freerouting wrote no result (exit {proc.returncode}): "
+                           f"{(proc.stdout + proc.stderr)[-600:]}")
+    job.edit("routed", ses=str(ses))
+    return None
+
+
+def _orthoroute(job: Job, nets: List[str]) -> Tuple[Findings, Dict[str, Any]]:
+    main, python = tools.orthoroute_main(), tools.python()
+    orp, ors = job.work / "board.ORP", job.work / "board.ORS"
+    exchange.write_orp(job.copy, nets, job.layers, job.rules, orp)
+    gpu = subprocess.run([python, "-c", "import cupy; cupy.arange(2).sum()"], capture_output=True).returncode == 0
+    try:
+        proc = subprocess.run([python, "-B", str(main), "headless", str(orp), "-o", str(ors),
+                               "--use-gpu" if gpu else "--cpu-only"], capture_output=True, text=True,
+                              timeout=job.cfg["time_limit_s"], cwd=job.work)
+    except subprocess.TimeoutExpired:
+        return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
+                        f"OrthoRoute did not finish in {job.cfg['time_limit_s']} s; left to Freerouting.")], {}
+    if proc.returncode != 0 or not ors.exists():
+        raise RuntimeError(f"OrthoRoute failed (exit {proc.returncode}): {(proc.stdout + proc.stderr)[-600:]}")
+    copper = exchange.read_ors(ors, {n: job.width(n) for n in nets}, job.rules)
+    job.edit("ortho", **copper)
+
+    errors, _ = job.check()
+    bad = sorted({n for f in errors if f["code"] in CLASHES for n in nets_in(f["ref"], nets)})
+    if bad:
+        job.edit("declashed", remove_nets=bad)
+    blind = sum(1 for v in copper["vias"] if set(v["layers"]) != {"F.Cu", "B.Cu"} and v["net"] not in bad)
+    findings = []
+    if blind:
+        findings.append(finding("", "BLIND_VIAS", "your_call",
+                                f"OrthoRoute used {blind} blind or buried vias; check your fab makes them."))
+    return findings, {"gpu": gpu, "orthoroute_nets": len(nets), "given_to_freerouting": bad}
+
+
+def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
+               dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    try:
+        job = Job(project_dir)
+    except select.SettingsError as e:
+        return _settings_findings(e), {}
+    unlocked = job.pcb.read_text(encoding="utf-8")
+    loose = _unlocked_copper(unlocked)
+    if loose and not force:
+        return _has_tracks(job, loose), {}
+
+    pads: Dict[str, int] = {}
+    for p in job.board.pads:
+        if p["net_name"]:
+            pads[p["net_name"]] = pads.get(p["net_name"], 0) + 1
+    if loose:
+        job.edit("clean", remove="unlocked")
+    started = {t["net_name"] for t in Board(job.copy).tracks}  # what stays is locked
+    nets = sorted(n for n, k in pads.items() if k > 1 and n not in job.zone_nets and n not in started)
+    if router == "auto":
+        router = "orthoroute" if len(nets) > job.cfg["orthoroute_above"] and job.layers >= 4 else "freerouting"
+    if router == "orthoroute" and job.layers < 4:
+        return [finding("", "ROUTER_NEEDS_LAYERS", "your_call",
+                        f"OrthoRoute needs at least 4 copper layers; this board has {job.layers}.")], {}
+
+    info: Dict[str, Any] = {"router": router, "nets": len(nets), "written": False}
+    findings: Findings = []
+    if router == "orthoroute":
+        found, more = _orthoroute(job, nets)
+        findings += found
+        info.update(more)
+    failed = _freerouting(job)
+    if failed:
+        return findings + failed, info
+
+    errors, open_nets = job.check()
+    findings += errors + _unrouted(open_nets)
+    after = Board(job.copy)
+    info.update(tracks=len(after.tracks), vias=len(after.vias), unrouted=sorted(open_nets))
+    findings.append(finding(job.pcb.name, "ROUTED", "suggested",
+                            f"{router}: {len(after.tracks)} tracks, {len(after.vias)} vias, "
+                            f"{len(open_nets)} nets unrouted."))
+    if not dry_run:
+        job.write()
+        info["written"] = True
+    return findings, info
+
+
+def _unlocked_copper(text: str) -> int:
+    from irona import sexpr
+    root = sexpr.parse(text)
+    return sum(1 for n in root[1:] if isinstance(n, list) and n and n[0] in ("segment", "arc", "via")
+               and sexpr.value(sexpr.child(n, "locked")) != "yes")
+
+
+def install(orthoroute: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    done = tools.install(orthoroute)
+    return [finding("", "ROUTERS_INSTALLED", "suggested", f"Installed in {tools.home()}: {', '.join(done)}.")], {
+        "installed": done}

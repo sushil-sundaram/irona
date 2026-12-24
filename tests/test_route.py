@@ -1,0 +1,202 @@
+import gzip
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from irona.contract import MissingInput
+from irona.route import commands, exchange, select, tools
+
+SAMPLES = Path(__file__).resolve().parent.parent / "projects"
+
+BOARD = """(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
+ (footprint "R" (layer "F.Cu") (at 10 10) (property "Reference" "R1")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "A"))
+  (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "GND")))
+ (footprint "R" (layer "F.Cu") (at 20 10) (property "Reference" "R2")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "A"))
+  (pad "2" thru_hole circle (at 1 0) (size 1 1) (drill 0.6) (layers "*.Cu") (net "GND")))
+ (gr_rect (start 0 0) (end 30 20) (layer "Edge.Cuts"))
+%s)"""
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def board(self, extra="", name="b.kicad_pcb"):
+        path = self.dir / name
+        path.write_text(BOARD % extra)
+        return path
+
+
+class TestSelect(unittest.TestCase):
+    components = [{"ref": "C2", "pins": {"1": "VIN", "2": "GND"}}, {"ref": "L1", "pins": {"1": "SW", "2": "VOUT"}},
+                  {"ref": "U1", "pins": {"1": "VIN", "2": "SENSE", "3": "LED"}}]
+
+    def test_current_hot_loop_and_listed_nets_but_never_zone_nets(self):
+        nets = select.critical_nets(self.components, {"LED": 1.5, "SENSE": 0.1, "GND": 3.0}, ["C2"],
+                                    {"GND"}, ["SENSE", "NOPE"])
+        self.assertEqual(sorted(nets), ["LED", "SENSE", "VIN"])
+
+    def test_width_follows_ipc2221(self):
+        self.assertAlmostEqual(select.width_for(2.0, 10, 1.0), 0.78, delta=0.02)
+        self.assertLess(select.width_for(2.0, 10, 2.0), 0.4)
+        self.assertEqual(select.width_for(0, 10, 1.0), 0.0)
+
+    def test_settings(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        self.assertEqual(select.load_settings(d)["orthoroute_above"], 500)
+        (d / "routing.toml").write_text('critical = "VIN"\nspeed = 1\n')
+        with self.assertRaises(select.SettingsError) as e:
+            select.load_settings(d)
+        self.assertEqual(len(e.exception.problems), 2)
+
+
+class TestExchange(Tmp):
+    def test_new_copper_is_only_what_the_router_added(self):
+        old = '(segment (start 1 1) (end 2 1) (width 0.2) (layer "F.Cu") (net "A"))'
+        new = old + ('(segment (start 2 1) (end 3 1) (width 0.5) (layer "F.Cu") (net "A"))'
+                     '(via (at 3 1) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "A"))')
+        got = exchange.new_copper(self.board(old, "a.kicad_pcb"), self.board(new, "b.kicad_pcb"))
+        self.assertEqual([(t["net"], t["start"], t["width"]) for t in got["tracks"]], [("A", [2, 1], 0.5)])
+        self.assertEqual([(v["net"], v["at"], v["layers"]) for v in got["vias"]], [("A", [3, 1], ["F.Cu", "B.Cu"])])
+
+    def test_orthoroute_files(self):
+        exchange.write_orp(self.board(), ["A"], 4, {"clearance": 0.2, "track_width": 0.25,
+                                                     "via_diameter": 0.6, "via_drill": 0.3}, self.dir / "t.ORP")
+        with gzip.open(self.dir / "t.ORP", "rt") as f:
+            orp = json.load(f)
+        self.assertEqual([n["name"] for n in orp["nets"]], ["A"])
+        self.assertEqual(len(orp["pads"]), 4)  # other nets' pads are obstacles
+        self.assertEqual(orp["board"]["layer_count"], 4)
+        self.assertEqual({p["drill_size"] for p in orp["pads"]}, {0, 0.6})
+        track = {"layer": "In1.Cu", "start": {"x": 1, "y": 2}, "end": {"x": 3, "y": 2}, "width": 0.24}
+        via = {"position": {"x": 1, "y": 2}, "from_layer": "F.Cu", "to_layer": "In1.Cu", "diameter": 0.4,
+               "drill": 0.15}
+        with gzip.open(self.dir / "t.ORS", "wt") as f:
+            json.dump({"geometry": {"by_net": {"A": {"tracks": [track], "vias": [via]}}}}, f)
+        got = exchange.read_ors(self.dir / "t.ORS", {"A": 0.3}, {"via_diameter": 0.6, "via_drill": 0.3})
+        self.assertEqual(got["tracks"][0]["width"], 0.3)  # the board's rules, not the router's
+        self.assertEqual((got["vias"][0]["size"], got["vias"][0]["drill"]), (0.6, 0.3))
+
+
+class TestCommands(Tmp):
+    def sample(self):
+        d = self.dir / "with space" / "buck_12v_3v3"
+        shutil.copytree(SAMPLES / "buck_12v_3v3", d, ignore=shutil.ignore_patterns("irona-out"))
+        return d
+
+    def test_tracks_are_not_overwritten_without_force(self):
+        d = self.sample()
+        pcb = d / "buck_12v_3v3.kicad_pcb"
+        pcb.write_text(pcb.read_text().rstrip()[:-1]
+                       + '(segment (start 1 1) (end 2 1) (width 0.2) (layer "F.Cu") (net "VIN")))\n')
+        before = pcb.read_bytes()
+        for run in (commands.route_critical, commands.route_auto):
+            findings, _ = run(d)
+            self.assertEqual([f["code"] for f in findings], ["BOARD_HAS_TRACKS"])
+        self.assertEqual(pcb.read_bytes(), before)
+
+    def test_missing_router_is_missing_input(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"IRONA_HOME": str(self.dir / "none")}):
+            for find in (tools.krt_script, tools.freerouting_jar, tools.orthoroute_main):
+                with self.assertRaises(MissingInput) as e:
+                    find()
+                self.assertIn("irona route install", str(e.exception))
+
+    def test_orthoroute_needs_four_layers(self):
+        findings, _ = commands.route_auto(self.sample(), router="orthoroute", force=True)
+        self.assertEqual([f["code"] for f in findings], ["ROUTER_NEEDS_LAYERS"])
+
+    def test_bad_download_is_refused(self):
+        src = self.dir / "file"
+        src.write_text("not the jar")
+        with self.assertRaises(MissingInput):
+            tools.download(src.as_uri(), "0" * 64, self.dir / "out" / "jar")
+        self.assertFalse((self.dir / "out" / "jar").exists())
+
+    def test_route_critical_then_auto(self):
+        try:
+            tools.krt_script(), tools.freerouting_jar()
+        except MissingInput as e:
+            self.skipTest(str(e))
+        from irona.board import Board
+        from irona.layout import commands as layout
+        d = self.sample()
+        layout.board_init(d, force=True)
+        layout.place_board(d)
+        pcb = d / "buck_12v_3v3.kicad_pcb"
+        pro = (d / "buck_12v_3v3.kicad_pro").read_bytes()
+
+        findings, data = commands.route_critical(d)
+        self.assertEqual(data["nets"], ["SW_NODE", "VIN", "VOUT_3V3"])
+        self.assertIn("ROUTED", [f["code"] for f in findings])
+        critical = Board(pcb).tracks
+        self.assertEqual({t["net_name"] for t in critical}, {"SW_NODE", "VIN", "VOUT_3V3"})
+        self.assertGreaterEqual(max(t["width"] for t in critical if t["net_name"] == "SW_NODE"), 0.75)
+        self.assertEqual(pcb.read_text().count("(locked yes)"), pcb.read_text().count("(segment"))
+
+        findings, data = commands.route_auto(d)
+        self.assertEqual(data["router"], "freerouting")
+        self.assertEqual([f for f in findings if f["bucket"] != "suggested"], [])
+        self.assertGreaterEqual(min(t["width"] for t in Board(pcb).tracks), 0.25 - 1e-6)
+        key = lambda t: (t["net_name"], t["start"], t["end"], t["width"])
+        after = [key(t) for t in Board(pcb).tracks]
+        for t in critical:
+            self.assertIn(key(t), after)
+        self.assertEqual((d / "buck_12v_3v3.kicad_pro").read_bytes(), pro)
+
+    def test_orthoroute_then_freerouting_on_four_layers(self):
+        try:
+            tools.orthoroute_main(), tools.freerouting_jar()
+        except MissingInput as e:
+            self.skipTest(str(e))
+        from irona.layout import commands as layout
+        d = self.sample()
+        toml = d / "board.toml"
+        toml.write_text(toml.read_text().replace("layers = 2", "layers = 4"))
+        layout.board_init(d, force=True)
+        layout.place_board(d)
+        findings, data = commands.route_auto(d, router="orthoroute")
+        self.assertEqual(data["router"], "orthoroute")
+        self.assertIn("ROUTED", [f["code"] for f in findings])
+        self.assertTrue(data["written"])
+
+    def test_bracketed_net_names_are_matched(self):
+        ref = "Pad 1 [SW[1]] of R1 on F.Cu / Track [/BOOT[0]] on F.Cu, length 1 mm"
+        self.assertEqual(commands.nets_in(ref, ["SW[1]", "/BOOT[0]", "SW", "BOOT"]), ["SW[1]", "/BOOT[0]"])
+
+    def test_net_class_width_and_rerun_with_force(self):
+        try:
+            tools.krt_script(), tools.freerouting_jar()
+        except MissingInput as e:
+            self.skipTest(str(e))
+        from irona.board import Board
+        from irona.layout import commands as layout
+        d = self.sample()
+        layout.board_init(d, force=True)
+        layout.place_board(d)
+        pro = d / "buck_12v_3v3.kicad_pro"
+        data = json.loads(pro.read_text())
+        ns = data["net_settings"]
+        ns["classes"].append({**ns["classes"][0], "name": "Power", "track_width": 1.2, "clearance": 0.4})
+        ns["netclass_patterns"] = [{"netclass": "Power", "pattern": "VI*"}, {"netclass": "Power", "pattern": "FB"}]
+        pro.write_text(json.dumps(data))
+        self.assertEqual(commands.Job(d).width("VIN"), 1.2)
+        self.assertEqual(commands.Job(d).width("BOOT"), 0.25)
+        commands.route_critical(d)
+        self.assertEqual(max(t["width"] for t in Board(d / "buck_12v_3v3.kicad_pcb").tracks
+                             if t["net_name"] == "VIN"), 1.2)
+        _, first = commands.route_auto(d)
+        _, again = commands.route_auto(d, force=True)  # must not crash KiCad's Python
+        self.assertEqual(again["nets"], first["nets"])
+
+
+if __name__ == "__main__":
+    unittest.main()

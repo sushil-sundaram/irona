@@ -17,7 +17,8 @@
 | §4 `circuit.json` | **Done** (2026-12-09): `irona circuit export`, every reader switched, samples converted. Model format decided: TOML. Generator `irona sch build` built 2026-12-24 (not `sch edit`). |
 | §11 step 5 spikes | **Mostly done** (2026-12-09): schematic round trip passed, SimCraft thermal comparison failed its criterion, SimCraft EMI sized from its guide (not run). Freerouting and KiBot ran; kipy connected but its board edits were not reached. See "Spike results" at the end. |
 | §5 board and placement | **Done** (2026-12-24): `irona board init`, `irona place`, `irona/layout/`. Settings are TOML. Tried on the buck sample only. |
-| §6 onward | Not started. SimCraft limit line (§3) waits for §7. |
+| §6 routing | **Done** (2026-12-24): `irona route critical` (KiCadRoutingTools), `route auto` (Freerouting; OrthoRoute on large boards), `route install`. Tried on the buck sample only; no real 4-layer or large board. System Java, no pinned JRE. |
+| §7 onward | Not started. SimCraft limit line (§3) waits for §7. |
 
 ## 1. Fixes made earlier and then reverted
 
