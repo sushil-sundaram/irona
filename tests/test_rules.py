@@ -171,26 +171,38 @@ class TestDRCUsesPacks(unittest.TestCase):
 
 
 @unittest.skipUnless(__import__("irona.docs", fromlist=["find_kicad_cli"]).find_kicad_cli(), "kicad-cli not installed")
-class TestKiCadAppliesEdgeRules(unittest.TestCase):
-    def test_inner_edge_clearance_only_applies_to_inner_copper(self):
+class TestKiCadAppliesInnerRules(unittest.TestCase):
+    def _drc(self, items: str, board_minimums: dict = None) -> list:
+        """KiCad DRC findings for copper `items` on an empty 4-layer board with the generated rules."""
         from irona import kicad_cli
         d = _project_with()
         self.addCleanup(shutil.rmtree, d, True)
-        # one track per layer, 0.22 mm from the board edge: enough on outer layers (0.20), not on inner (0.25)
-        tracks = "".join(f'(segment (start 5 {y}) (end 25 {y}) (width 0.2) (layer "{layer}") (net 1))'
-                         for layer, y in (("F.Cu", 0.32), ("B.Cu", 19.68), ("In1.Cu", 0.32)))
         (d / "b.kicad_pcb").write_text(
             '(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")'
             ' (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)'
             ' (25 "Edge.Cuts" user)) (net 0 "") (net 1 "A")'
             ' (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))'
-            + tracks + ")")
-        (d / "b.kicad_pro").write_text("{}")
+            + items + ")")
+        (d / "b.kicad_pro").write_text(json.dumps({"board": {"design_settings": {"rules": board_minimums or {}}}}))
         (d / "b.kicad_dru").write_text(kicad_files.render_dru(rules.load(d, layers=4)))
-        findings, _ = kicad_cli.drc(d / "b.kicad_pcb")
-        edge = [f["ref"] for f in findings if "EDGE" in f["code"]]
+        return kicad_cli.drc(d / "b.kicad_pcb")[0]
+
+    def test_inner_edge_clearance_only_applies_to_inner_copper(self):
+        # one track per layer, 0.22 mm from the board edge: enough on outer layers (0.20), not on inner (0.25)
+        tracks = "".join(f'(segment (start 5 {y}) (end 25 {y}) (width 0.2) (layer "{layer}") (net 1))'
+                         for layer, y in (("F.Cu", 0.32), ("B.Cu", 19.68), ("In1.Cu", 0.32)))
+        edge = [f["ref"] for f in self._drc(tracks) if "EDGE" in f["code"]]
         self.assertEqual(len(edge), 1, edge)
         self.assertIn("In1.Cu", edge[0])
+
+    def test_inner_via_sizes_apply_to_through_vias(self):
+        # 0.42 mm via, 0.11 mm ring: enough for outer layers (0.40, 0.10), not for inner (0.45, 0.125)
+        via = '(via (at 10 10) (size 0.42) (drill 0.2) (layers "F.Cu" "B.Cu") (net 1))'
+        findings = self._drc(via, {"min_via_diameter": 0.4, "min_via_annular_width": 0.1,
+                                   "min_through_hole_diameter": 0.2})
+        messages = " | ".join(f["message"] for f in findings)
+        for limit in ("0.4500 mm", "0.1250 mm"):
+            self.assertIn(limit, messages)
 
 
 class TestRulesCommand(ProjectTestCase):
