@@ -75,6 +75,7 @@ Availability, pricing and datasheet details come from the client's web search at
 ## Command-line interface
 
 ```bash
+python3 -m irona sim    dc|thermal PROJECT [--out FILE]      # SimCraft, inputs from sim.toml
 python3 -m irona sim    PROJECT [--current NET=A ...] [--power REF=W ...] [--ambient C] [--save] [--check]
 python3 -m irona check  PROJECT [--check]
 python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out FILE]
@@ -163,6 +164,27 @@ group_order = ["input"]
 ```
 
 An existing board is replaced only with `--force`, and a board with tracks is placed only with `--force`; a copy is kept in `irona-out/board-backup/`. Both commands need KiCad (they write the board with its `pcbnew`). Nothing is routed.
+
+### Simulation with SimCraft
+
+`irona sim dc` and `irona sim thermal` solve the board with [SimCraft](https://github.com/sushil-sundaram/simcraft) on a private, windowless server. Irona needs the `simcraft` program (on `PATH` or `SIMCRAFT_BIN`) and its `pysimcraft` module (installed, or `SIMCRAFT_PYTHON`). Zones are refilled on a copy of the board first. List what to simulate in `sim.toml`:
+
+```toml
+ambient_c = 25.0          # default 25
+convection_w_m2k = 15.0   # default 15, all faces
+
+[[load]]                  # one per current path (sim dc)
+from = "L1.2"             # source pad
+to = "J2.1"               # load pad on the same net
+current_a = 2.0
+max_drop_mv = 50.0        # default 50
+
+[part.U1]                 # sim thermal
+power_w = 0.35
+max_temp_c = 85.0         # default 85
+```
+
+`sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/` and used by the review and the design report until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
 
 ### Routing
 

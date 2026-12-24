@@ -31,7 +31,7 @@ EXIT_OK, EXIT_CRASH, EXIT_MISSING = 0, 1, 10
 BUCKETS = ("your_call", "suggested", "needs_a_look")
 
 # Files whose contents decide an engine's result; their digest identifies the input.
-INPUT_PATTERNS = ("*.kicad_pro", "*.kicad_sch", "*.kicad_pcb", "*_netlist.json", "circuit.json", "circuit.toml", "board.toml", "placement.toml", "routing.toml", "sym-lib-table",
+INPUT_PATTERNS = ("*.kicad_pro", "*.kicad_sch", "*.kicad_pcb", "*_netlist.json", "circuit.json", "circuit.toml", "board.toml", "placement.toml", "routing.toml", "sim.toml", "sym-lib-table",
                   "fp-lib-table", "irona-sim.json", "rules/*.yaml", "placement.yaml", "board.yaml")
 
 

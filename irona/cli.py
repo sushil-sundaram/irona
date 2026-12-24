@@ -2,6 +2,7 @@
 Command line entry point (also used by CI):
 
     python -m irona sim    PROJECT [--current NET=AMPS ...] [--power REF=WATTS ...] [--check]
+    python -m irona sim    dc|thermal PROJECT [--out FILE]   # SimCraft, inputs from sim.toml
     python -m irona check  PROJECT [--check]          # DRC + ERC (one JSON report)
     python -m irona drc    PROJECT [--out FILE]       # DRC, contract format (one finding per line)
     python -m irona erc    PROJECT [--out FILE]       # ERC, contract format
@@ -35,6 +36,14 @@ def _pairs(items: List[str], flag: str) -> Dict[str, float]:
 def cmd_sim(args) -> int:
     from irona.simulation import BoardSimulator
 
+    if args.target[0] in ("dc", "thermal") and len(args.target) == 2:
+        return _sim_engine(args, args.target[0], Path(args.target[1]))
+    if len(args.target) != 1:
+        raise SystemExit("usage: irona sim [dc|thermal] PROJECT")
+    if args.quick or args.mesh is not None or args.out:
+        raise SystemExit("--quick, --mesh and --out belong to `irona sim dc` and `irona sim thermal`")
+    args.project = Path(args.target[0])
+    args.ambient = 25.0 if args.ambient is None else args.ambient
     pr = Project(args.project)
     if not pr.pcb:
         raise SystemExit(f"No .kicad_pcb in {pr.dir}")
@@ -50,6 +59,25 @@ def cmd_sim(args) -> int:
     result = sim.evaluate(currents, power)
     print(json.dumps(result, indent=2))
     return 1 if args.check and result["status"] != "PASS" else 0
+
+
+def _sim_engine(args, kind: str, project: Path) -> int:
+    from irona import contract
+    from irona.sim import commands
+
+    if args.current or args.power or args.save or args.check or args.ambient is not None:
+        raise SystemExit(f"`irona sim {kind}` reads its inputs from sim.toml")
+    if (args.quick or args.mesh is not None) and kind != "thermal":
+        raise SystemExit("--quick and --mesh belong to `irona sim thermal`")
+
+    def engine():
+        if args.quick:
+            return commands.run_quick(project)
+        if kind == "dc":
+            return commands.run_dc(project)
+        return commands.run_thermal(project, 0.5 if args.mesh is None else args.mesh)
+
+    return contract.run(f"sim {kind}", project, engine, args.out)
 
 
 def cmd_check(args) -> int:
@@ -294,13 +322,17 @@ def main(argv=None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("sim", help="DC IR drop, current density, thermal and impedance estimates")
-    p.add_argument("project", type=Path)
+    p = sub.add_parser("sim", help="`sim dc|thermal PROJECT` runs SimCraft (inputs: sim.toml); `sim PROJECT` gives "
+                                   "the quick DC, thermal and impedance estimates")
+    p.add_argument("target", nargs="+", metavar="[dc|thermal] PROJECT")
     p.add_argument("--current", action="append", metavar="NET=AMPS", help="load current on a net (repeatable)")
     p.add_argument("--power", action="append", metavar="REF=WATTS", help="power dissipated by a part (repeatable)")
-    p.add_argument("--ambient", type=float, default=25.0, help="ambient temperature, °C")
+    p.add_argument("--ambient", type=float, help="ambient temperature, °C (default 25)")
     p.add_argument("--save", action="store_true", help="remember these inputs for the report / plugins")
     p.add_argument("--check", action="store_true", help="exit 1 if any limit is exceeded")
+    p.add_argument("--quick", action="store_true", help="thermal: the lumped estimate instead of SimCraft")
+    p.add_argument("--mesh", type=float, help="thermal: element size, mm (default 0.5)")
+    p.add_argument("--out", help="dc, thermal: write a result file (JSON) here")
     p.set_defaults(func=cmd_sim)
 
     p = sub.add_parser("check", help="DRC + ERC")
@@ -397,7 +429,11 @@ def main(argv=None) -> int:
     p.add_argument("--project", type=Path, help="default project; tools also accept a `project` argument")
     p.set_defaults(func=cmd_mcp)
 
-    args = parser.parse_args(argv)
+    args, extra = parser.parse_known_args(argv)
+    if extra:  # argparse stops reading positionals at an option: `sim thermal --quick PROJECT`
+        if args.command != "sim" or any(x.startswith("-") for x in extra):
+            parser.error(f"unrecognized arguments: {' '.join(extra)}")
+        args.target += extra
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(name)s: %(message)s", stream=sys.stderr)
     return args.func(args)
 
