@@ -1,0 +1,102 @@
+"""Runs inside KiCad's Python (`python3 kicad_script.py spec.json`): the only part of Irona that writes boards.
+The geometry is already decided; this creates or moves what the spec says and fills the zones."""
+
+import json
+import sys
+
+import pcbnew
+
+mm = pcbnew.FromMM
+
+
+def point(x, y):
+    return pcbnew.VECTOR2I(mm(x), mm(y))
+
+
+def fill(board):
+    if len(board.Zones()):
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+
+
+def area_zone(board, rect):
+    zone = pcbnew.ZONE(board)
+    outline = zone.Outline()
+    outline.NewOutline()
+    x0, y0, x1, y1 = rect
+    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        outline.Append(mm(x), mm(y))
+    return zone
+
+
+def init(spec):
+    board = pcbnew.CreateEmptyBoard()
+    board.SetCopperLayerCount(spec["layers"])
+    board.GetDesignSettings().SetBoardThickness(mm(spec["thickness"]))
+
+    nets = {}
+    for name in spec["nets"]:
+        nets[name] = pcbnew.NETINFO_ITEM(board, name)
+        board.Add(nets[name])
+
+    for part in spec["parts"]:
+        fp = pcbnew.FootprintLoad(part["library"], part["name"])
+        if fp is None:
+            raise SystemExit(f"KiCad could not load footprint {part['nick']}:{part['name']}")
+        fp.SetFPID(pcbnew.LIB_ID(part["nick"], part["name"]))
+        fp.SetReference(part["ref"])
+        fp.SetValue(part["value"])
+        fp.SetPosition(point(*part["at"]))
+        if part.get("board_only"):  # mounting holes: not in the schematic, nothing to buy or place
+            fp.SetAttributes(fp.GetAttributes() | pcbnew.FP_BOARD_ONLY | pcbnew.FP_EXCLUDE_FROM_BOM
+                             | pcbnew.FP_EXCLUDE_FROM_POS_FILES)
+        board.Add(fp)
+        for pad in fp.Pads():
+            net = part["pads"].get(pad.GetNumber())
+            if net:
+                pad.SetNet(nets[net])
+
+    x0, y0, x1, y1 = spec["outline"]
+    for start, end in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        line = pcbnew.PCB_SHAPE(board)
+        line.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        line.SetStart(point(*start))
+        line.SetEnd(point(*end))
+        line.SetLayer(pcbnew.Edge_Cuts)
+        line.SetWidth(mm(0.1))
+        board.Add(line)
+
+    for zone_spec in spec["zones"]:
+        for layer in zone_spec["layers"]:
+            zone = area_zone(board, spec["outline"])
+            zone.SetLayer(board.GetLayerID(layer))
+            zone.SetNet(nets[zone_spec["net"]])
+            board.Add(zone)
+    for rect in spec["keepouts"]:
+        zone = area_zone(board, rect)
+        zone.SetIsRuleArea(True)
+        zone.SetLayerSet(pcbnew.LSET.AllCuMask(spec["layers"]))
+        zone.SetDoNotAllowFootprints(True)
+        zone.SetDoNotAllowTracks(False)
+        zone.SetDoNotAllowVias(False)
+        zone.SetDoNotAllowPads(False)
+        zone.SetDoNotAllowZoneFills(False)
+        board.Add(zone)
+    fill(board)
+    pcbnew.SaveBoard(spec["out"], board)
+
+
+def move(spec):
+    board = pcbnew.LoadBoard(spec["board"])
+    for fp in board.GetFootprints():
+        at = spec["moves"].get(fp.GetReference())
+        if at:
+            fp.SetPosition(point(at[0], at[1]))
+            fp.SetOrientationDegrees(at[2])
+    fill(board)
+    pcbnew.SaveBoard(spec["out"], board)
+
+
+if __name__ == "__main__":
+    with open(sys.argv[1], encoding="utf-8") as f:
+        spec = json.load(f)
+    {"init": init, "place": move}[spec["mode"]](spec)

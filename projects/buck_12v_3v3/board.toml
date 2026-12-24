@@ -1,0 +1,7 @@
+# `irona board init projects/buck_12v_3v3` makes a board from this and circuit.json.
+size = [40.0, 30.0]
+layers = 2
+
+[[zone]]
+net = "GND"
+layers = ["F.Cu", "B.Cu"]

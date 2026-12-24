@@ -227,6 +227,20 @@ def cmd_sch(args) -> int:
     return contract.run(f"sch {args.action}", args.project, engine, args.out)
 
 
+def cmd_board(args) -> int:
+    """irona board init / irona place."""
+    from irona import contract
+    from irona.layout import commands
+
+    run = commands.board_init if args.command == "board" else commands.place_board
+    name = "board init" if args.command == "board" else "place"
+
+    def engine():
+        return run(args.project, args.force, args.dry_run)
+
+    return contract.run(name, args.project, engine, args.out)
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -317,6 +331,21 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="replace an existing schematic (a copy is kept)")
     p.add_argument("--out", help="write the result file here")
     p.set_defaults(func=cmd_sch)
+
+    p = sub.add_parser("board", help="init makes a new board from circuit.json and board.toml")
+    p.add_argument("action", choices=["init"])
+    p.add_argument("project", help="project folder")
+    p.add_argument("--dry-run", action="store_true", help="build and check, but write nothing into the project")
+    p.add_argument("--force", action="store_true", help="replace an existing board (a copy is kept)")
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_board)
+
+    p = sub.add_parser("place", help="place the board's parts (placement.toml)")
+    p.add_argument("project", help="project folder")
+    p.add_argument("--dry-run", action="store_true", help="report positions without moving anything")
+    p.add_argument("--force", action="store_true", help="place even though the board has tracks (a copy is kept)")
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_board)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)
