@@ -1,3 +1,4 @@
+import re
 import io
 import json
 import os
@@ -24,14 +25,15 @@ class TestDesignContext(ProjectTestCase):
         self.assertIn("U1", ov["missing_mpn"])  # sample has no MPN fields
 
     def test_reads_mpn_and_datasheet_fields(self):
-        sch = self.sch.read_text()
-        sch = sch.replace('(property "Value" "TPS54202"',
-                          '(property "MPN" "TPS54202DDCR" (at 0 0 0))\n    (property "Manufacturer" "Texas Instruments" (at 0 0 0))\n'
-                          '    (property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps54202.pdf" (at 0 0 0))\n    (property "Value" "TPS54202"', 1)
+        url = "https://www.ti.com/lit/ds/symlink/tps54202.pdf"
+        sch = re.sub(r'\(property "Datasheet" "[^"]*"', f'(property "Datasheet" "{url}"', self.sch.read_text())
+        sch = re.sub(r'\(property "Value" "TPS54202"',
+                     '(property "MPN" "TPS54202DDCR" (at 0 0 0))\n(property "Manufacturer" "Texas Instruments" (at 0 0 0))\n'
+                     '(property "Value" "TPS54202"', sch)
         self.sch.write_text(sch)
         u1 = DesignContext.load(self.project_dir).component_detail("U1")
         self.assertEqual((u1["mpn"], u1["manufacturer"]), ("TPS54202DDCR", "Texas Instruments"))
-        self.assertTrue(u1["datasheet"].endswith("tps54202.pdf"))
+        self.assertEqual(u1["datasheet"], url)
 
 
 class TestTools(ProjectTestCase):
@@ -76,7 +78,7 @@ class TestMCPServer(ProjectTestCase):
         names = {t["name"] for t in replies[1]["result"]["tools"]}
         self.assertLessEqual({"get_design_overview", "get_component", "run_design_review", "find_projects"}, names)
         net = json.loads(replies[2]["result"]["content"][0]["text"])
-        self.assertEqual(sorted(n["ref"] for n in net["nodes"]), ["C_BOOT", "U1"])
+        self.assertEqual(sorted(n["ref"] for n in net["nodes"]), ["C5", "U1"])
         self.assertTrue(replies[3]["result"]["isError"])
         self.assertEqual(replies[4]["error"]["code"], -32601)
 

@@ -216,6 +216,17 @@ def cmd_circuit(args) -> int:
     return contract.run(f"circuit {args.action}", args.project, engine, args.out)
 
 
+def cmd_sch(args) -> int:
+    """irona sch build: write the KiCad schematic from circuit.toml."""
+    from irona import contract
+    from irona.schgen.build import build
+
+    def engine():
+        return build(args.project, args.model, args.force, args.dry_run)
+
+    return contract.run(f"sch {args.action}", args.project, engine, args.out)
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -297,6 +308,15 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="write circuit.json even when the export looks broken")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_circuit)
+
+    p = sub.add_parser("sch", help="build writes the KiCad schematic from circuit.toml")
+    p.add_argument("action", choices=["build"])
+    p.add_argument("project", help="project folder")
+    p.add_argument("--model", help="circuit model (default: <project>/circuit.toml)")
+    p.add_argument("--dry-run", action="store_true", help="build and check, but write nothing into the project")
+    p.add_argument("--force", action="store_true", help="replace an existing schematic (a copy is kept)")
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_sch)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)

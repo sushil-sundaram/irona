@@ -8,8 +8,9 @@ Node = Union[str, List[Any]]
 _TOKEN = re.compile(r'\(|\)|"(?:[^"\\]|\\.)*"|[^\s()"]+')
 
 
-def parse(text: str) -> List[Any]:
-    """Parses one top-level expression into nested lists of strings (quotes removed)."""
+def parse(text: str, keep_quotes: bool = False) -> List[Any]:
+    """Parses one top-level expression into nested lists of strings. Quoted atoms lose their quotes unless
+    `keep_quotes`, which keeps them exactly as written so the expression can be written out again."""
     stack: List[List[Any]] = [[]]
     for m in _TOKEN.finditer(text):
         tok = m.group(0)
@@ -20,7 +21,7 @@ def parse(text: str) -> List[Any]:
                 raise ValueError("Unbalanced ')' in s-expression")
             done = stack.pop()
             stack[-1].append(done)
-        elif tok[0] == '"':
+        elif tok[0] == '"' and not keep_quotes:
             stack[-1].append(tok[1:-1].replace('\\"', '"').replace("\\\\", "\\"))
         else:
             stack[-1].append(tok)

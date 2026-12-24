@@ -81,6 +81,7 @@ python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out F
 python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
+python3 -m irona sch build PROJECT [--model FILE] [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
 python3 -m irona review PROJECT
 python3 -m irona docs   PROJECT [--out DIR]
@@ -96,6 +97,36 @@ python3 -m irona mcp    [--project PROJECT]
 ### circuit.json
 
 `circuit export` writes `circuit.json` next to the schematic from KiCad's own netlist: every part (reference, value, footprint, symbol, pins and their nets, pin names and types), every net with its pins, the nets that carry a PWR_FLAG, and the free text on each sheet. ERC, the design review, the PDF report's BOM and the MCP tools read parts and nets from it. It needs `kicad-cli`, and it refuses to write when the export looks broken (for example when the schematic's symbols are missing and pins come out as `Pad??`). An older `<project>_netlist.json` is still read when there is no `circuit.json`.
+
+### Building a schematic from circuit.toml
+
+`sch build` writes a wired KiCad schematic from `circuit.toml` in the project folder. See `projects/buck_12v_3v3/circuit.toml` for an example.
+
+```toml
+schema = 1
+power = ["VIN", "GND"]                 # driven from outside: each gets a PWR_FLAG
+
+[[part]]
+ref = "U1"                             # letters then a number
+symbol = "Regulator_Switching:TPS54202DDC"
+value = "TPS54202"                     # optional
+footprint = "Irona_Footprints:TPS54202" # optional
+sheet = "main"                         # optional: several names give several sheets
+fields = { MPN = "TPS54202DDCR" }      # optional
+pins = { VIN = "VIN", SW = "SW_NODE", FB = "FB", BOOT = "BOOT", GND = "GND", EN = "VIN" }
+```
+
+Every pin must be listed, by number or name; use `"NC"` for an unused one. For a part no library has, add a pin table and use its name as the symbol:
+
+```toml
+[symbol.MYPART]
+pins = [
+  { number = "1", name = "VIN", type = "power_in", side = "left" },
+  { number = "2", name = "SW", type = "output", side = "right" },
+]
+```
+
+Irona draws it as a box, saves it in `libraries/symbols/irona_generated.kicad_sym`, and asks you to check its pin numbers. Before writing anything it has KiCad read the netlist back and compares it with the model. An existing schematic is replaced only with `--force`, which keeps a copy in `irona-out/sch-backup/`. It needs `kicad-cli` and KiCad's symbol libraries.
 
 ### Rule packs
 

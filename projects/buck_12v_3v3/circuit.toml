@@ -1,0 +1,81 @@
+# 12 V to 3.3 V buck regulator. `irona sch build projects/buck_12v_3v3` writes the schematic from this file.
+schema = 1
+power = ["VIN", "GND"]
+notes.main = "Vout = 0.596 V * (1 + R1/R2)"
+
+[[part]]
+ref = "J1"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Power_In"
+footprint = "Irona_Footprints:Power_In"
+pins = { 1 = "VIN", 2 = "GND" }
+
+[[part]]
+ref = "U1"
+symbol = "Regulator_Switching:TPS54202DDC"
+value = "TPS54202"
+footprint = "Irona_Footprints:TPS54202"
+pins = { 1 = "GND", 2 = "SW_NODE", 3 = "VIN", 4 = "FB", 5 = "VIN", 6 = "BOOT" }
+
+[[part]]
+ref = "C1"
+symbol = "Device:C"
+value = "10uF/25V"
+footprint = "Irona_Footprints:C_0805"
+pins = { 1 = "VIN", 2 = "GND" }
+
+[[part]]
+ref = "C2"
+symbol = "Device:C"
+value = "100nF/50V"
+footprint = "Irona_Footprints:C_0805"
+pins = { 1 = "VIN", 2 = "GND" }
+
+[[part]]
+ref = "C5"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Irona_Footprints:C_0805"
+pins = { 1 = "BOOT", 2 = "SW_NODE" }
+
+[[part]]
+ref = "L1"
+symbol = "Device:L"
+value = "4.7uH"
+footprint = "Irona_Footprints:L_0805"
+pins = { 1 = "SW_NODE", 2 = "VOUT_3V3" }
+
+[[part]]
+ref = "R1"
+symbol = "Device:R"
+value = "40.2k"
+footprint = "Irona_Footprints:R_0805"
+pins = { 1 = "VOUT_3V3", 2 = "FB" }
+
+[[part]]
+ref = "R2"
+symbol = "Device:R"
+value = "10.0k"
+footprint = "Irona_Footprints:R_0805"
+pins = { 1 = "FB", 2 = "GND" }
+
+[[part]]
+ref = "C3"
+symbol = "Device:C"
+value = "22uF/10V"
+footprint = "Irona_Footprints:C_0805"
+pins = { 1 = "VOUT_3V3", 2 = "GND" }
+
+[[part]]
+ref = "C4"
+symbol = "Device:C"
+value = "22uF/10V"
+footprint = "Irona_Footprints:C_0805"
+pins = { 1 = "VOUT_3V3", 2 = "GND" }
+
+[[part]]
+ref = "J2"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Power_Out"
+footprint = "Irona_Footprints:Power_Out"
+pins = { 1 = "VOUT_3V3", 2 = "GND" }
