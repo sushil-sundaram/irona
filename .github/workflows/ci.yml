@@ -34,15 +34,12 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/inti-cmnb/kicad_auto_test:dev
+      image: ghcr.io/inti-cmnb/kicad10_auto_full@sha256:96e75f885b15617c6b38aef11db7856a93f4367cab7a0b6c2b30465557619330
       options: --user root
     steps:
       - uses: actions/checkout@v4
-      - name: Irona docs (report, schematic PDF, Gerbers, BOM, fab zip)
-        run: python3 -m irona docs projects/buck_12v_3v3 --out docs-out
-      - name: KiBot outputs (iBoM, renders, STEP)
-        run: kibot -c config/kibot.yaml -e projects/buck_12v_3v3/buck_12v_3v3.kicad_sch -b projects/buck_12v_3v3/buck_12v_3v3.kicad_pcb -d docs-out/kibot
-        continue-on-error: true
+      - name: Irona docs (report, schematic PDF, Gerbers, BOM, fab zip, iBoM, renders, STEP)
+        run: python3 -m irona docs projects/buck_12v_3v3 --out docs-out --check
       - uses: actions/upload-artifact@v4
         with:
           name: docs

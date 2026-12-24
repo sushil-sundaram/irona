@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from irona import theme
+from irona import kibot, theme
 from irona.project import Project
 from irona.report_pdf import DesignReportPDF, group_bom
 
@@ -155,6 +155,35 @@ class DocumentationGenerator:
                     zf.write(extra, arcname=f"assembly/{extra.name}")
         return out
 
+    def write_design_notes(self) -> Optional[Path]:
+        """The notes written on the schematic sheets (circuit.json) and the latest SimCraft results."""
+        from irona.sim.commands import latest
+
+        lines: List[str] = []
+        try:
+            notes = (self.project.load_circuit() or {}).get("notes") or {}
+        except (OSError, ValueError):
+            notes = {}
+            self.skipped.append("Design notes: circuit.json could not be read")
+        for sheet, text in sorted(notes.items()):
+            lines += [f"## Sheet {sheet}", "", text.strip(), ""]
+        results = latest(self.project.dir)
+        dc, thermal = results["dc"] or {}, results["thermal"]
+        if dc.get("loads"):
+            lines += ["## DC simulation (SimCraft)", ""]
+            lines += [f"- {x['from']} to {x['to']} ({x['net']}), {x['current_a']:g} A: "
+                      f"{x['voltage_drop_mv']:.1f} mV drop" for x in dc["loads"]] + [""]
+        if thermal:
+            lines += [f"## Thermal simulation (SimCraft, {thermal['ambient_c']:g} °C ambient)", ""]
+            lines += [f"- {ref}: {p['temp_c']} °C at {p['power_w']:g} W (limit {p['max_temp_c']:g} °C)"
+                      for ref, p in thermal["parts"].items()] + [""]
+        out = self.output_dir / "design_notes.md"
+        if not lines:
+            out.unlink(missing_ok=True)  # an older file would pass as current
+            return None
+        out.write_text("\n".join([f"# {self.project.name}: design notes", ""] + lines), encoding="utf-8")
+        return out
+
     # ------------------------------------------------------------------ everything
     def build_all(self) -> Dict[str, Any]:
         self.skipped = []
@@ -166,7 +195,14 @@ class DocumentationGenerator:
             "positions": self.write_positions_csv(),
             "gerbers": gerbers,
             "fab_package": self.create_fab_package(gerbers),
+            "design_notes": self.write_design_notes(),
         }
+        extra = kibot.run(self.project.dir, self.output_dir)
+        outputs["kibot"] = extra.files
+        outputs["failed"] = [f"KiBot: {extra.failed}"] if extra.failed else []
+        if extra.skipped:
+            self.skipped.append(f"KiBot outputs: {extra.skipped}")
+        self.skipped += [f"KiBot: {w}" for w in extra.warnings]
         outputs["index"] = self.write_index_html(outputs)
         outputs["skipped"] = list(self.skipped)
         return outputs
@@ -186,6 +222,10 @@ class DocumentationGenerator:
             link(outputs.get("bom"), "Bill of materials (CSV)"),
             link(outputs.get("positions"), "Placement / positions (CSV)"),
         ]
+        if outputs.get("design_notes"):
+            items.append(link(outputs["design_notes"], "Design notes"))
+        items += [link(p, p.name) for p in outputs.get("kibot") or []]
+        failed = "".join(f"<li>{html.escape(s)}</li>" for s in outputs.get("failed") or [])
         gerbers = "".join(link(g, g.name) for g in outputs.get("gerbers") or [])
         skipped = "".join(f"<li>{html.escape(s)}</li>" for s in self.skipped)
         bom_rows = ""
@@ -217,6 +257,7 @@ th,td {{ text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); 
 <p class="meta">Generated {time.strftime('%Y-%m-%d %H:%M')}</p>
 <h2>Outputs</h2><ul>{''.join(items)}</ul>
 {f'<h2>Gerbers &amp; drill</h2><ul>{gerbers}</ul>' if gerbers else ''}
+{f'<h2>Failed</h2><ul class="skipped">{failed}</ul>' if failed else ''}
 {f'<h2>Skipped</h2><ul class="skipped">{skipped}</ul>' if skipped else ''}
 <h2>Bill of materials</h2>
 <div class="scroll"><table><thead><tr><th>References</th><th>Value</th><th>Footprint</th><th>Qty</th></tr></thead><tbody>{bom_rows}</tbody></table></div>

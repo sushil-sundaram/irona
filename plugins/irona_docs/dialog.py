@@ -47,12 +47,19 @@ class Dialog(IronaDialog):
         if out.get("gerbers"):
             rl.add("ok", "Gerbers + drill", f"{len(out['gerbers'])} files in {Path(out['gerbers'][0]).parent}")
             self.paths.append(Path(out["gerbers"][0]).parent)
+        for p in [out.get("design_notes")] + out.get("kibot", []):
+            if p:
+                rl.add("ok", Path(p).name, str(p))
+                self.paths.append(p)
+        for s in out.get("failed", []):
+            rl.add("warning", "Failed", s)
+            self.paths.append(None)
         for s in out.get("skipped", []):
             rl.add("warning", "Skipped", s)
             self.paths.append(None)
         rl.fit_last_column()
         self.folder_btn.Enable()
-        n_skipped = len(out.get("skipped", []))
+        n_skipped = len(out.get("skipped", [])) + len(out.get("failed", []))
         self.set_status("Done. Double-click a row to open it." + (f"  {n_skipped} item(s) skipped." if n_skipped else ""),
                         "warning" if n_skipped else "pass")
 
