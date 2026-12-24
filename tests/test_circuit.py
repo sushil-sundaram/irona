@@ -82,6 +82,9 @@ class TestKiCadExport(ProjectTestCase):
         self.assertIn('"#FLG01"', (d / "flag_demo.kicad_sch").read_text())
 
     def test_sample_with_missing_symbols_is_not_written(self):
+        self.sample = "test_proj"  # its schematic does not embed its symbols
+        self.tearDown()
+        self.setUp()
         (self.project_dir / "circuit.json").unlink()
         code, findings = _run("circuit", "export", str(self.project_dir))
         self.assertEqual(code, 0)
