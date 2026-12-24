@@ -1,7 +1,6 @@
 """`sim.toml`: the current paths and part powers to simulate. Everything is stated by the user; nothing is guessed."""
 
 import math
-import tomllib
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -22,6 +21,8 @@ def _number(value: Any, above: float) -> bool:
 
 
 def load(project_dir: Path, board) -> Dict[str, Any]:
+    import tomllib  # Python 3.11+; `irona docs` imports this module in KiCad images that have 3.9
+
     path = Path(project_dir) / SIM_FILE
     if not path.exists():
         raise MissingInput(f"{path} not found: list the current paths ([[load]]) and part powers ([part.REF]) in it")

@@ -2,6 +2,8 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -24,6 +26,14 @@ class Project(unittest.TestCase):
 
     def toml(self, text):
         (self.dir / "sim.toml").write_text(text)
+
+
+class TestOldPython(unittest.TestCase):
+    def test_docs_load_without_tomllib(self):
+        # CI's fabrication job runs `irona docs` in KiCad's image, whose Python 3.9 has no tomllib
+        code = "import sys; sys.modules['tomllib'] = None; import irona.cli, irona.docs, irona.report_pdf"
+        r = subprocess.run([sys.executable, "-c", code], cwd=SAMPLE.parent.parent, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
 
 
 class TestSettings(Project):
