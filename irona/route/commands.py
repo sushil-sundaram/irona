@@ -239,6 +239,9 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
         job = Job(project_dir)
     except select.SettingsError as e:
         return _settings_findings(e), {}
+    if router == "orthoroute" and job.layers < 4:
+        return [finding("", "ROUTER_NEEDS_LAYERS", "your_call",
+                        f"OrthoRoute needs at least 4 copper layers; this board has {job.layers}.")], {}
     unlocked = job.pcb.read_text(encoding="utf-8")
     loose = _unlocked_copper(unlocked)
     if loose and not force:
@@ -254,9 +257,6 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
     nets = sorted(n for n, k in pads.items() if k > 1 and n not in job.zone_nets and n not in started)
     if router == "auto":
         router = "orthoroute" if len(nets) > job.cfg["orthoroute_above"] and job.layers >= 4 else "freerouting"
-    if router == "orthoroute" and job.layers < 4:
-        return [finding("", "ROUTER_NEEDS_LAYERS", "your_call",
-                        f"OrthoRoute needs at least 4 copper layers; this board has {job.layers}.")], {}
 
     info: Dict[str, Any] = {"router": router, "nets": len(nets), "written": False}
     findings: Findings = []

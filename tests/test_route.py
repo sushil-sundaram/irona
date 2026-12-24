@@ -111,7 +111,10 @@ class TestCommands(Tmp):
                 self.assertIn("irona route install", str(e.exception))
 
     def test_orthoroute_needs_four_layers(self):
-        findings, _ = commands.route_auto(self.sample(), router="orthoroute", force=True)
+        from unittest import mock
+        # refused before KiCad is needed, so it also works where KiCad is not installed
+        with mock.patch.object(commands, "_kicad_python", side_effect=MissingInput("no KiCad")):
+            findings, _ = commands.route_auto(self.sample(), router="orthoroute", force=True)
         self.assertEqual([f["code"] for f in findings], ["ROUTER_NEEDS_LAYERS"])
 
     def test_bad_download_is_refused(self):
