@@ -105,7 +105,9 @@ def render_dru(rs: RuleSet) -> str:
             rule(f"via diameter, {side}", f"(layer {side})", "(condition \"A.Type == 'Via'\")",
                  f"(constraint via_diameter (min {_mm(g('min_via_diameter'))}))")
         if g("min_edge_clearance") is not None:
-            rule(f"edge clearance, {side}", f"(layer {side})", f"(constraint edge_clearance (min {_mm(g('min_edge_clearance'))}))")
+            # KiCad ignores (layer inner) on edge clearance and would apply this to F.Cu and B.Cu too.
+            where = "(layer outer)" if side == "outer" else "(condition \"A.existsOnLayer('In*.Cu')\")"
+            rule(f"edge clearance, {side}", where, f"(constraint edge_clearance (min {_mm(g('min_edge_clearance'))}))")
     if rs.get("min_via_drill_mm") is not None:
         rule("via drill", "(condition \"A.Type == 'Via'\")", f"(constraint hole_size (min {_mm(rs.get('min_via_drill_mm'))}))")
     if rs.get("min_hole_to_hole_mm") is not None:
