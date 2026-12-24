@@ -170,6 +170,29 @@ class TestDRCUsesPacks(unittest.TestCase):
         self.assertEqual(DRCEngine(board).run_drc()["error_count"], 1)
 
 
+@unittest.skipUnless(__import__("irona.docs", fromlist=["find_kicad_cli"]).find_kicad_cli(), "kicad-cli not installed")
+class TestKiCadAppliesEdgeRules(unittest.TestCase):
+    def test_inner_edge_clearance_only_applies_to_inner_copper(self):
+        from irona import kicad_cli
+        d = _project_with()
+        self.addCleanup(shutil.rmtree, d, True)
+        # one track per layer, 0.22 mm from the board edge: enough on outer layers (0.20), not on inner (0.25)
+        tracks = "".join(f'(segment (start 5 {y}) (end 25 {y}) (width 0.2) (layer "{layer}") (net 1))'
+                         for layer, y in (("F.Cu", 0.32), ("B.Cu", 19.68), ("In1.Cu", 0.32)))
+        (d / "b.kicad_pcb").write_text(
+            '(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")'
+            ' (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)'
+            ' (25 "Edge.Cuts" user)) (net 0 "") (net 1 "A")'
+            ' (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))'
+            + tracks + ")")
+        (d / "b.kicad_pro").write_text("{}")
+        (d / "b.kicad_dru").write_text(kicad_files.render_dru(rules.load(d, layers=4)))
+        findings, _ = kicad_cli.drc(d / "b.kicad_pcb")
+        edge = [f["ref"] for f in findings if "EDGE" in f["code"]]
+        self.assertEqual(len(edge), 1, edge)
+        self.assertIn("In1.Cu", edge[0])
+
+
 class TestRulesCommand(ProjectTestCase):
     def _run(self, *argv):
         from irona.cli import main
