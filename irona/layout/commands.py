@@ -273,7 +273,11 @@ def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -
                  for r, why in result.conflicts]
     info = {"placed": len(result.positions), "unplaced": sorted(result.unplaced),
             "reasons": result.reasons, "written": not dry_run}
-    if dry_run:
+    if dry_run:  # what a preview draws and what accepting it would pin
+        info["moves"] = moves
+        info["boxes"] = {i.ref: list(place.box_at(i, tuple(moves[i.ref]))) for i in items if i.ref in moves}
+        info["fixed"] = {r: [round(p[0] - area[0], 4), round(p[1] - area[1], 4), p[2]]
+                         for r, p in result.positions.items()}
         return findings, info
 
     work = scratch_dir("irona-place-")

@@ -29,7 +29,7 @@ class TestPluginPackages(ProjectTestCase):
             for name in installer.PLUGINS:
                 mod = importlib.import_module(name)
                 self.assertIsNone(mod.plugin)
-                self.assertTrue(mod.NAME.startswith("Irona "))
+                self.assertTrue(mod.NAME.startswith("Irona"))
         finally:
             sys.path.remove(str(PLUGIN_DIR))
 
@@ -47,7 +47,8 @@ class TestInstaller(ProjectTestCase):
         data = home / ".var/app/org.kicad.KiCad/data/kicad/10.0"
         cfg = home / ".var/app/org.kicad.KiCad/config/kicad/10.0"
         legacy = [data / "scripting/plugins/irona_kicad_plugin", data / "3rdparty/plugins/org_kicad_irona_copilot",
-                  cfg / "scripting/plugins/irona_kicad_plugin", data / "scripting/plugins/irona_assistant"]
+                  cfg / "scripting/plugins/irona_kicad_plugin", data / "scripting/plugins/irona_assistant", data / "scripting/plugins/irona_docs",
+                  data / "scripting/plugins/irona_rule_check"]
         for p in legacy:
             p.mkdir(parents=True)
         cfg.mkdir(parents=True, exist_ok=True)

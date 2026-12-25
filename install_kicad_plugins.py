@@ -26,8 +26,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-PLUGINS = ["irona_simulator", "irona_rule_check", "irona_design_review", "irona_docs"]
-LEGACY_DIRS = ["irona_kicad_plugin", "org_kicad_irona_copilot", "irona_assistant"]
+PLUGINS = ["irona_plugin"]
+LEGACY_DIRS = ["irona_kicad_plugin", "org_kicad_irona_copilot", "irona_assistant",
+               "irona_simulator", "irona_rule_check", "irona_design_review", "irona_docs"]
 LEGACY_PCM_IDS = {"org.kicad.irona_copilot", "irona.kicad.plugin"}
 VERSIONS = ["10.0", "9.0"]
 

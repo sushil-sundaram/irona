@@ -172,12 +172,14 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
     copper = exchange.new_copper(source, routed)
     info.update(tracks=len(copper["tracks"]), vias=len(copper["vias"]),
                 widths_mm={n: job.width(n) for n in nets})
+    if dry_run:
+        info["copper"] = copper  # what a preview draws and accepting it would add
     job.edit("locked", lock=True, **copper)
     errors, open_nets = job.check()
     findings = errors + _unrouted(open_nets, set(nets))
     done = [n for n in nets if n not in open_nets]
     findings.append(finding(job.pcb.name, "ROUTED", "suggested",
-                            f"Routed and locked {len(done)} of {len(nets)} critical nets: {', '.join(done) or 'none'}."))
+                            f"{'Would route' if dry_run else 'Routed'} and locked {len(done)} of {len(nets)} critical nets: {', '.join(done) or 'none'}."))
     if not dry_run:
         job.write()
         info["written"] = True

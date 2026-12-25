@@ -134,23 +134,48 @@ class IronaDialog:
         self.subtitle._irona_keep_fg = True
         outer.Add(self.subtitle, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 16)
 
+        self.status = wx.StaticText(panel, label="")
+        self.status.SetForegroundColour(colour(theme.COMMENT))
+        self.status._irona_keep_fg = True
+
         body = wx.BoxSizer(wx.VERTICAL)
         self.build_body(panel, body)
         outer.Add(body, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
 
         footer = wx.BoxSizer(wx.HORIZONTAL)
-        self.status = wx.StaticText(panel, label="")
-        self.status.SetForegroundColour(colour(theme.COMMENT))
-        self.status._irona_keep_fg = True
         footer.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
         close = wx.Button(panel, wx.ID_CLOSE, "Close")
-        close.Bind(wx.EVT_BUTTON, lambda _e: self.dialog.Destroy())
+        close.Bind(wx.EVT_BUTTON, lambda _e: self.dialog.Close())
+        self.dialog.Bind(wx.EVT_CLOSE, self._closed)  # the title bar's X would otherwise only hide the window
         footer.Add(close, 0)
         outer.Add(footer, 0, wx.EXPAND | wx.ALL, 16)
 
         panel.SetSizer(outer)
         style_tree(self.dialog)
         self.dialog.CentreOnParent()
+
+    @classmethod
+    def tab(cls, host: "IronaDialog", panel):
+        """This dialog's body as one page of `host`, sharing its window and status line."""
+        self = cls.__new__(cls)
+        for name in ("wx", "board", "board_path", "project", "dialog", "status"):
+            setattr(self, name, getattr(host, name))
+        self.panel, self.in_tab = panel, True
+        sizer = self.wx.BoxSizer(self.wx.VERTICAL)
+        self.build_body(panel, sizer)
+        outer = self.wx.BoxSizer(self.wx.VERTICAL)
+        outer.Add(sizer, 1, self.wx.EXPAND | self.wx.ALL, 10)
+        panel.SetSizer(outer)
+        return self
+
+    def _closed(self, _event) -> None:
+        try:
+            self.on_close()
+        finally:
+            self.dialog.Destroy()
+
+    def on_close(self) -> None:
+        """For subclasses: undo what should not outlive the window."""
 
     # ---- helpers for subclasses
     def describe_board(self) -> str:
@@ -169,7 +194,8 @@ class IronaDialog:
         b = wx.Button(self.panel, label=label)
         b.Bind(wx.EVT_BUTTON, lambda _e: handler())
         if primary:
-            b.SetDefault()
+            if not getattr(self, "in_tab", False):  # Enter must not run a hidden tab's button
+                b.SetDefault()
             self._primary = b
         return b
 
@@ -190,7 +216,8 @@ class IronaDialog:
         """Runs `work` off the UI thread, then calls `done(result)` on it. Errors go to the status line."""
         wx = self.wx
         self.set_status(busy_text)
-        self.panel.Disable()
+        locked = getattr(self, "busy", None) or self.panel
+        locked.Disable()
         wx.BeginBusyCursor()
 
         def finish(result=None, error=None):
@@ -198,7 +225,7 @@ class IronaDialog:
                 wx.EndBusyCursor()
             if not self.dialog:  # closed while running
                 return
-            self.panel.Enable()
+            locked.Enable()
             if error:
                 self.set_status(f"Failed: {error}", "error")
                 logger.error(error)

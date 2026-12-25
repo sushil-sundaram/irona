@@ -212,6 +212,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 9. KiCad plugin
 
+*   **Built** (design: `superpowers/specs/2026-12-25-plugin-design.md`): `plugins/irona_plugin/`, with Accept
+    applying to the open board. The folder is not `plugins/irona/`, which would hide the `irona` package.
 *   One `plugins/irona/` replaces the five folders: Run checks, Show findings, Place (preview), Route critical nets
     (preview). Preview runs on a copy of the saved board and draws on `User.9`.
 *   **Open decision — what Accept does.** (a) No Accept: view-only. (b) Accept writes the previewed positions as

@@ -31,7 +31,7 @@ cd irona
 python3 install_kicad_plugins.py
 ```
 
-The installer copies the four plugins into the user plugin folder of every KiCad 9/10 installation it finds and points them at the cloned repository, so updating the repository updates the plugins after a KiCad restart. It also removes retired Irona plugins (the earlier single-plugin release and the Assistant) if present.
+The installer copies the Irona plugin into the user plugin folder of every KiCad 9/10 installation it finds and points them at the cloned repository, so updating the repository updates the plugins after a KiCad restart. It also removes retired Irona plugins (including the four separate ones) if present.
 
 | Option | Effect |
 | --- | --- |
@@ -39,16 +39,17 @@ The installer copies the four plugins into the user plugin folder of every KiCad
 | `--register-mcp` | Add the Irona MCP server to Antigravity, Claude Desktop and Claude Code (user scope). Existing config files are backed up as `*.bak` |
 | `--uninstall` | Remove all Irona plugins (with `--register-mcp`, also the MCP registrations) |
 
-Restart the PCB Editor, or choose **Tools → External Plugins → Refresh Plugins**. The plugins appear on the toolbar and under **Tools → External Plugins**.
+Restart the PCB Editor, or choose **Tools → External Plugins → Refresh Plugins**. The plugin appears on the toolbar and under **Tools → External Plugins**.
 
-## Using the plugins
+## Using the plugin
 
-The plugins read the project files on disk, so save the board and schematic before running them. Outputs are written to `<project>/irona-out/`.
+The **Irona** button opens one window with a tab for each job. It works from the files on disk, so save the board and schematic first. Outputs are written to `<project>/irona-out/`.
 
+- **Checks** — set the minimum clearance and drill size, then select **Run** (DRC and ERC).
+- **Place** and **Route critical** — **Preview** draws the proposal on `User.9` without changing anything. **Accept** applies it to the open board, which you then check and save; an accepted placement is also written to an `[accepted]` table in `placement.toml`, which `irona place` holds to until you delete it. **Clear preview** removes the drawing. These need `circuit.json`, and routing needs `irona route install`.
 - **Simulator** — enter the load current for each supply net and the dissipation of each power component, set the ambient temperature and limits, then select **Run**. Inputs are saved to `<project>/irona-sim.json` and reused by the CLI and the design report.
-- **Rule Check** — set the minimum clearance and drill size, then select **Run**.
-- **Design Review** — runs the SI/PI and circuit reviews; results can be filtered by severity, and the full Markdown report is available from **Open report**.
-- **Docs** — select **Generate**. Double-click a result row to open that file.
+- **Review** — runs the SI/PI and circuit reviews; results can be filtered by severity, and the full Markdown report is available from **Open report**.
+- **Docs** — select **Generate**. Double-click a result row to open that file. KiBot's outputs need `irona docs` in a terminal when KiCad runs as a Flatpak.
 
 ## MCP server
 
@@ -284,7 +285,7 @@ irona/                  core library (standard library only)
   kicad_ui.py           shared plugin registration and dialog base
   theme.py              colour palette
   cli.py                command-line interface
-plugins/irona_*/        KiCad action plugins, one per tool
+plugins/irona_plugin/   KiCad action plugin, one window with a tab per job
 projects/               sample projects used by the tests
 tests/                  unit tests
 graphify-out/           generated code knowledge graph

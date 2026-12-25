@@ -1,4 +1,4 @@
-"""Irona Rule Check — KiCad action plugin."""
+"""Irona — KiCad action plugin: checks, placement and routing previews, simulation, review and docs."""
 
 import json
 import os
@@ -33,6 +33,6 @@ def _open(board, board_path):
     show_dialog(Dialog, board, board_path)
 
 
-NAME = "Irona Rule Check"
-DESCRIPTION = "Design-rule (DRC) and electrical-rule (ERC) checks for the open board and its schematic."
+NAME = "Irona"
+DESCRIPTION = "Checks, placement and critical-route previews, simulation, design review and documentation."
 plugin = register_plugin(NAME, DESCRIPTION, _HERE / "icon.png", _open)

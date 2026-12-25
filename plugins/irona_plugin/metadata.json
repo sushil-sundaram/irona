@@ -1,0 +1,20 @@
+{
+  "$schema": "https://go.kicad.org/pcm/schemas/v1",
+  "name": "Irona",
+  "description": "Checks, placement and critical-route previews, simulation, design review and documentation.",
+  "description_full": "Checks, placement and critical-route previews, simulation, design review and documentation.",
+  "identifier": "org.irona.plugin",
+  "type": "plugin",
+  "author": {
+    "name": "Irona"
+  },
+  "license": "MIT",
+  "resources": {},
+  "versions": [
+    {
+      "version": "2.0.0",
+      "status": "stable",
+      "kicad_version": "9.0"
+    }
+  ]
+}
