@@ -512,6 +512,16 @@ def _estimate_rail_voltage_for_ic(ctx: AnalysisContext, ref: str) -> float | Non
 _TTL_INPUT = re.compile(r'(?:74|54)(?:AHCT|VHCT|HCT|ACT)', re.I)  # Irona
 
 
+def _stored(ctx, ref: str, field: str, bound: str):  # Irona
+    try:
+        from irona import facts
+    except ImportError:
+        return None
+    comp = ctx.comp_lookup.get(ref, {})
+    part = facts.lookup(comp.get('mpn') or comp.get('value', ''), ctx.project_dir)
+    return facts.value(part, field, bound) if part else None
+
+
 def _closest_threshold(voltage: float) -> tuple:
     if voltage is None:
         return None
@@ -617,6 +627,13 @@ def validate_voltage_levels(ctx: AnalysisContext, level_shifters: list[dict] | N
                         skip_en = True
                         break
         if skip_en:
+            continue
+
+        # Irona: a lower-voltage part whose inputs are rated (stored datasheet fact) for the higher voltage is safe,
+        # as long as it can read the levels it gets and drives.
+        rated = [_stored(ctx, p['ref'], 'io_abs_max', 'max') for p in ic_pins_on_net if p['voltage'] == v_min]
+        needed = [_stored(ctx, p['ref'], 'v_ih', 'min') for p in ic_pins_on_net if p['voltage'] == v_max]
+        if all(r is not None and r >= v_max for r in rated) and all(n is not None and n <= v_min for n in needed):
             continue
 
         # Irona: only a pin that can drive puts the higher voltage on the lower domain. A higher-voltage *input* is

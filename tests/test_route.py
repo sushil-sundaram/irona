@@ -84,6 +84,16 @@ class TestExchange(Tmp):
         self.assertEqual((got["vias"][0]["size"], got["vias"][0]["drill"]), (0.6, 0.3))
 
 
+class TestCustomRules(unittest.TestCase):
+    def test_a_result_that_breaks_more_of_the_projects_own_rules_is_refused(self):
+        custom = {"message": "Clearance violation (rule 'HV_to_PE' clearance 4.0000 mm; actual 2.2 mm)"}
+        usual = {"message": "Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.1 mm)"}
+        self.assertEqual(commands._rules_broken([custom], [custom, usual]), [])
+        (found,) = commands._rules_broken([], [custom, custom])
+        self.assertEqual((found["code"], found["bucket"]), ("CUSTOM_RULES_BROKEN", "your_call"))
+        self.assertIn("2 more places", found["message"])
+
+
 class TestCommands(Tmp):
     def sample(self):
         d = self.dir / "with space" / "buck_12v_3v3"

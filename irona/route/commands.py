@@ -110,6 +110,22 @@ class Job:
         shutil.copy2(self.copy, self.pcb)
 
 
+def _rules_broken(before: Findings, after: Findings) -> Findings:
+    """The routers are not given `.kicad_dru` rules: a result that breaks more of them than before is not written."""
+    count = lambda found: sum("(rule '" in f["message"] for f in found)  # noqa: E731  KiCad names a custom rule so
+    more = count(after) - count(before)
+    if more <= 0:
+        return []
+    return [finding("", "CUSTOM_RULES_BROKEN", "your_call",
+                    f"The routed board breaks your .kicad_dru rules in {more} more places (listed here): the routers "
+                    f"do not read those rules, so the board was not written. Route those nets by hand first, lock "
+                    f"them, then run this again.")]
+
+
+def _custom_rules_before(job: "Job") -> Findings:
+    return job.check()[0] if job.pcb.with_suffix(".kicad_dru").exists() else []
+
+
 def _unrouted(open_nets: Dict[str, List[float]], wanted=None) -> Findings:
     return [finding(net, "UNROUTED", "your_call", "Not fully connected.", at=at)
             for net, at in sorted(open_nets.items()) if wanted is None or net in wanted]
@@ -121,7 +137,7 @@ def _settings_findings(e: select.SettingsError) -> Findings:
 
 def _has_tracks(job: Job, count: int) -> Findings:
     return [finding(job.pcb.name, "BOARD_HAS_TRACKS", "your_call",
-                    f"The board already has {count} tracks or vias; use --force to replace them (a copy is kept).")]
+                    f"The board already has {count} tracks or vias; in a terminal, --force replaces them (a copy is kept).")]
 
 
 def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
@@ -149,6 +165,7 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
     script, python = tools.krt_script(), tools.python()
     if existing:
         job.edit("clean", remove="all")
+    before = _custom_rules_before(job)
     source = job.work / "source.kicad_pcb"
     shutil.copy2(job.copy, source)
     for extra in job.work.glob("*.kicad_[pd]r[ou]"):
@@ -176,11 +193,12 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
         info["copper"] = copper  # what a preview draws and accepting it would add
     job.edit("locked", lock=True, **copper)
     errors, open_nets = job.check()
-    findings = errors + _unrouted(open_nets, set(nets))
+    broken = _rules_broken(before, errors)
+    findings = errors + broken + _unrouted(open_nets, set(nets))
     done = [n for n in nets if n not in open_nets]
     findings.append(finding(job.pcb.name, "ROUTED", "suggested",
                             f"{'Would route' if dry_run else 'Routed'} and locked {len(done)} of {len(nets)} critical nets: {', '.join(done) or 'none'}."))
-    if not dry_run:
+    if not (dry_run or broken):
         job.write()
         info["written"] = True
     return findings, info
@@ -255,6 +273,7 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
             pads[p["net_name"]] = pads.get(p["net_name"], 0) + 1
     if loose:
         job.edit("clean", remove="unlocked")
+    before = _custom_rules_before(job)
     started = {t["net_name"] for t in Board(job.copy).tracks}  # what stays is locked
     nets = sorted(n for n, k in pads.items() if k > 1 and n not in job.zone_nets and n not in started)
     if router == "auto":
@@ -271,13 +290,14 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
         return findings + failed, info
 
     errors, open_nets = job.check()
-    findings += errors + _unrouted(open_nets)
+    broken = _rules_broken(before, errors)
+    findings += errors + broken + _unrouted(open_nets)
     after = Board(job.copy)
     info.update(tracks=len(after.tracks), vias=len(after.vias), unrouted=sorted(open_nets))
     findings.append(finding(job.pcb.name, "ROUTED", "suggested",
                             f"{router}: {len(after.tracks)} tracks, {len(after.vias)} vias, "
                             f"{len(open_nets)} nets unrouted."))
-    if not dry_run:
+    if not (dry_run or broken):
         job.write()
         info["written"] = True
     return findings, info

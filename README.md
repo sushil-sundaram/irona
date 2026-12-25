@@ -214,6 +214,20 @@ max_temp_c = 85.0         # default 85
 
 `sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/` and used by the review and the design report until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
 
+`irona sim emi` estimates what a switching node radiates, against the selected emissions pack's limit at 10 m, from 30 MHz to 1 GHz. State each node; nothing is guessed:
+
+```toml
+[[emi]]
+node = "U1.2"      # a pad on the switching net
+ground = "GND"     # the plane under it, on another layer
+volts = 12         # swing
+freq_hz = 500e3
+duty = 0.28
+rise_ns = 10
+```
+
+It needs a SimCraft with board copper in its field solver (P4.8a). Below 250 MHz the solver's values depend on the size of the modelled air, so they are extrapolated from 250 MHz at 40 dB per decade (a small capacitive node). The result covers the node's voltage against its plane only: not the current loop through the switch and input capacitor, and not cables, which often dominate. Treat it as a comparison between layouts, with ±6 dB at best, and never as a pass of an EMC test.
+
 ### Documentation
 
 `irona docs` writes to `irona-out/docs/`: an index page, the design report, the schematic PDF, BOM and position CSVs, Gerbers and drill files, the fab ZIP and `design_notes.md` (sheet notes and SimCraft results, when there are any). The fab ZIP is what goes to the fab.
@@ -234,7 +248,7 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 `route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted.
 
-`route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 21 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back.
+`route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 21 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
 
 OrthoRoute is made for very large backplanes; its author advises against ordinary boards. It does not see existing copper (clashing nets are given to Freerouting) and uses blind or buried vias, which not every fab makes.
 
@@ -270,7 +284,7 @@ conditions = "VCC 1.65 to 5.5 V"
 page = 6
 ```
 
-`irona facts get MPN [FIELD]` prints what is stored. `irona facts check PROJECT` compares each symbol's pins (from `circuit.json`; the MPN field, else the value) with the stored table. A part with no facts is reported as unknown. Irona downloads nothing and reads no PDF itself, and the review's own analyzers do not use these files yet.
+`irona facts get MPN [FIELD]` prints what is stored. `irona facts check PROJECT` compares each symbol's pins (from `circuit.json`; the MPN field, else the value) with the stored table. A part with no facts is reported as unknown. Irona downloads nothing and reads no PDF itself, and these are the fields the review reads: `supply_voltage` (min, max) and `supply_abs_max` for parts powered from a named rail (`DS-SUPPLY`), `en_v_ih` (max) with the pin table for regulator enable pins, and `io_abs_max` (max) with `v_ih` (min) where two voltage domains meet. Other fields are stored for you and your tools.
 
 ### Rule packs
 
@@ -280,10 +294,10 @@ Design limits come from rule packs: TOML files in `irona/rules/packs/`, each wit
 |---|---|---|
 | `pcbpower-india-standard` | fab | PCB Power technical capabilities page (read 2026-12-09) |
 | `ipc2221-class2` | ipc | IPC-2221B Table 6-1 conductor spacing by voltage, from a published reproduction; marked unverified until checked against the standard |
-| `cispr32-class-b` | emissions | CISPR 32 Class B radiated limits (30 MHz–1 GHz), read from `irona/happy/emc_formulas.py` |
+| `cispr32-class-b` | emissions | CISPR 32 Class B limits, radiated 30 MHz–6 GHz and AC mains conducted, read from `irona/happy/emc_formulas.py`; nothing simulates conducted emissions yet |
 | `jlcpcb-standard` | fab | JLCPCB rigid FR-4 limits, from their capabilities page (use instead of the PCB Power pack) |
 | `ipc2221-class3` | ipc | As the class 2 pack, judged as class 3 (use instead of it) |
-| `cispr32-class-a` | emissions | CISPR 32 Class A radiated limits (use instead of class B) |
+| `cispr32-class-a` | emissions | CISPR 32 Class A limits (use instead of class B) |
 
 A project chooses packs and sets its own facts in `rules/project.toml`:
 

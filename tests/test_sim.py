@@ -1,10 +1,14 @@
 import contextlib
 import io
 import json
+import math
+import os
+import signal
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -12,7 +16,7 @@ from pathlib import Path
 from irona import contract
 from irona.board import Board
 from irona.contract import MissingInput
-from irona.sim import commands, copper, settings, simcraft
+from irona.sim import commands, copper, emi, settings, simcraft
 
 SAMPLE = Path(__file__).resolve().parent.parent / "projects" / "buck_12v_3v3"
 
@@ -36,6 +40,28 @@ class TestOldPython(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
 
 
+class TestKilled(unittest.TestCase):
+    def test_being_killed_closes_the_simcraft_session(self):
+        closed = []
+
+        class Client:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                closed.append(True)
+
+        module = mock.Mock(SimCraftError=RuntimeError, connect=lambda **kw: Client())
+        with mock.patch.object(simcraft, "_module", lambda: module), \
+                mock.patch.object(simcraft, "find_binary", lambda: "simcraft"):
+            before = signal.getsignal(signal.SIGTERM)
+            with self.assertRaises(SystemExit):
+                with simcraft.session():
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(1)
+        self.assertEqual((closed, signal.getsignal(signal.SIGTERM)), ([True], before))
+
+
 class TestSettings(Project):
     def load(self):
         return settings.load(self.dir, Board(self.pcb))
@@ -57,6 +83,12 @@ class TestSettings(Project):
                             '[[load]]\nfrom="J9.1"\nto="J2.1"\ncurrent_a=1\n[part.U7]\npower_w=1\n')
         for part in ("different nets", "J9.1", "U7"):
             self.assertIn(part, got)
+
+    def test_a_reference_used_twice_on_the_board_is_refused(self):
+        text = self.pcb.read_text()
+        self.assertIn('"C1"', text)
+        self.pcb.write_text(text.replace('"C1"', '"U1"'))
+        self.assertIn("2 parts called U1", self.problems((SAMPLE / "sim.toml").read_text()))
 
     def test_wrong_shapes_are_reported_not_crashes(self):
         for text in ('[load]\nfrom="J1.1"\n', 'load = 3\n', 'part = 3\n', '[part]\nU1 = 3\n',
@@ -127,6 +159,82 @@ class FakeSimCraft:
 
     def new_model(self):
         pass
+
+
+EMI = '\n[[emi]]\nnode = "U1.2"\nground = "GND"\nvolts = 12\nfreq_hz = 500000\nduty = 0.28\nrise_ns = 10\n'
+
+
+class FakeEmiSimCraft(FakeSimCraft):
+    """A solve whose field for 1 V behind the port is flat, with a port that draws nothing."""
+
+    def __init__(self, level_db=20.0, copper=True):
+        super().__init__()
+        self.level, self.copper = level_db, copper
+
+    def import_kicad(self, **kw):
+        self.calls.append(("import_kicad", kw))
+        layers = [{"layer": "F.Cu", "height_mm": 1.555}, {"layer": "B.Cu", "height_mm": 0.045}]
+        return Reply({"warnings": [], **({"copper_layers": layers} if self.copper else {})})
+
+    def add_enclosure(self, **kw):
+        pass
+
+    def add_lumped_port(self, **kw):
+        self.calls.append(("port", kw))
+
+    def get_results(self):
+        return Reply({"curves": {"series": {"E at 10 m [dBµV/m] (x)": [[0.03, self.level], [0.25, self.level], [1.0, self.level]]}},
+                      "s_parameters": {"freq_hz": [30e6, 1e9], "Zin1": [[1e9, -1.0], [1e9, -1.0]]}})
+
+
+class TestEmi(Project):
+    def run_emi(self, sc, extra=EMI):
+        text = self.pcb.read_text()  # give the ground zone a fill: the sample is saved without one
+        start = text.index("(zone")
+        end = _end_of(text, start)
+        zone = text[start:end]
+        outline = zone[zone.index("(polygon"):_end_of(zone, zone.index("(polygon"))]
+        fill = outline.replace("(polygon", '(filled_polygon (layer "B.Cu")', 1)
+        self.pcb.write_text(text[:start] + zone[:zone.rindex(")")] + fill + ")" + text[end:])
+        self.toml((SAMPLE / "sim.toml").read_text() + extra)
+        for name, value in (("session", lambda: sc), ("refill", lambda pcb, work: (pcb, None))):
+            patcher = mock.patch.object(simcraft, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return emi.run_emi(self.dir)
+
+    def test_the_unsolvable_low_end_follows_frequency_squared(self):
+        noisy = [(30e6, 36.0), (100e6, 20.0), (250e6, 25.0), (1e9, 50.0)]
+        low = dict(emi.extrapolate_low(noisy))
+        self.assertAlmostEqual(low[30e6], 25.0 + 40 * math.log10(30 / 250), 6)
+        self.assertEqual((low[250e6], low[1e9]), (25.0, 50.0))
+        self.assertNotIn(100e6, low)
+
+    def test_the_solve_is_scaled_by_the_switching_spectrum(self):
+        sc = FakeEmiSimCraft()
+        findings, data = self.run_emi(sc)
+        worst = data["nodes"][0]["worst"]
+        node = data["nodes"][0]
+        n = round(worst["freq_mhz"] / 0.5)
+        solved = 20 + min(0.0, 40 * math.log10(worst["freq_mhz"] / 250))
+        self.assertAlmostEqual(worst["field_dbuv_m"], solved + 20 * math.log10(emi.envelope_v(n, node)), 1)
+        self.assertAlmostEqual(worst["margin_db"], worst["limit_dbuv_m"] - worst["field_dbuv_m"], 6)
+        port = next(c[1] for c in sc.calls if c[0] == "port")
+        self.assertEqual((port["from"][2], port["to"][2]), (0.045, 1.555))  # from the plane to the pad
+        self.assertIn("EMI_UNDER_LIMIT", [f["code"] for f in findings])
+
+    def test_a_field_over_the_limit_is_the_users_call(self):
+        findings, _ = self.run_emi(FakeEmiSimCraft(level_db=90.0))
+        (over,) = [f for f in findings if f["code"] == "EMI_OVER_LIMIT"]
+        self.assertEqual(over["bucket"], "your_call")
+
+    def test_a_simcraft_without_board_copper_is_refused(self):
+        with self.assertRaises(MissingInput):
+            self.run_emi(FakeEmiSimCraft(copper=False))
+
+    def test_nothing_is_guessed(self):
+        findings, _ = self.run_emi(FakeEmiSimCraft(), '\n[[emi]]\nnode = "U1.2"\nground = "GND"\n')
+        self.assertIn("volts", " ".join(f["message"] for f in findings))
 
 
 class Commands(Project):

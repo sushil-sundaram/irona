@@ -37,7 +37,7 @@ class Dialog(IronaDialog):
         row.Add(self.button("Run", self.on_run, primary=True))
         sizer.Add(row, 0, wx.EXPAND | wx.BOTTOM, 12)
 
-        self.results = ResultList(self, [("Severity", 80), ("Check", 60), ("Rule", 200), ("Detail", 420)])
+        self.results = ResultList(self, [("Severity", 80), ("Check", 90), ("Rule", 200), ("Detail", 420)])
         sizer.Add(self.results.ctrl, 1, wx.EXPAND)
 
     def on_run(self):

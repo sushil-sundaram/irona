@@ -2,11 +2,12 @@
 #
 # The limit lines are not copied here: they are read from the tables in irona/happy/emc_formulas.py
 # (`standard_key`), so the design review, SimCraft and this pack use one source. Those tables hold the radiated
-# quasi-peak limits from 30 MHz to 1 GHz at 10 m; conducted and above-1 GHz limits are not in them yet.
+# quasi-peak limits from 30 MHz to 1 GHz at 10 m, the average limits from 1 to 6 GHz at 3 m, and the AC mains
+# conducted limits from 150 kHz to 30 MHz (no check simulates conducted emissions yet).
 
 id = "cispr32-class-a"
 name = "CISPR 32 / EN 55032, class A"
-version = "1"
+version = "2"
 kind = "emissions"
 source = "irona/happy/emc_formulas.py: CISPR_CLASS_A_RADIATED"
 read = 2026-12-25

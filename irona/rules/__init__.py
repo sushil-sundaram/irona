@@ -238,6 +238,11 @@ class RuleSet:
                 limits.append(limit + 20 * math.log10(at_m / distance_m))
         return min(limits) if limits else None
 
+    def conducted_limit(self, freq_hz: float) -> Optional[Tuple[float, float]]:
+        """Strictest (quasi-peak, average) AC mains conducted limit (dBµV) of the selected emissions packs."""
+        found = [hit for hit in (_emc_formulas().get_conducted_limit(freq_hz, k) for k in self.emission_keys) if hit]
+        return tuple(min(column) for column in zip(*found)) if found else None
+
     def emission_table(self) -> List[Dict[str, Any]]:
         STANDARDS = _emc_formulas().STANDARDS
         out = []

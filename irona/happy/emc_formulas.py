@@ -50,12 +50,35 @@ FCC_CLASS_A_RADIATED = [
 CISPR_CLASS_B_RADIATED = [
     (30, 230, 30.0, 10),
     (230, 1000, 37.0, 10),
+    (1000, 3000, 50.0, 3),   # Irona: average detector above 1 GHz (peak limits are 20 dB higher)
+    (3000, 6000, 54.0, 3),
 ]
 
 CISPR_CLASS_A_RADIATED = [
     (30, 230, 40.0, 10),
     (230, 1000, 47.0, 10),
+    (1000, 3000, 56.0, 3),   # Irona: average detector above 1 GHz
+    (3000, 6000, 60.0, 3),
 ]
+
+# Irona: CISPR 32 AC mains conducted limits, dBµV: (f_min MHz, f_max MHz, quasi-peak, average). A pair is the value
+# at each end of a band where the limit falls with the logarithm of frequency. Read 2026-12-25 from
+# emccalc.com/limits/en55032-class-a-ce and -class-b-ce; the quasi-peak figures agree with
+# ib-lenhardt.com/kb/glossary/en-55032-cispr-32 (which gives no averages).
+CONDUCTED_MAINS = {
+    'cispr-class-a': [(0.15, 0.5, (79, 79), (66, 66)), (0.5, 30, (73, 73), (60, 60))],
+    'cispr-class-b': [(0.15, 0.5, (66, 56), (56, 46)), (0.5, 5, (56, 56), (46, 46)), (5, 30, (60, 60), (50, 50))],
+}
+
+
+def get_conducted_limit(freq_hz: float, standard: str) -> Optional[Tuple[float, float]]:
+    """(quasi-peak, average) dBµV on the AC mains port, or None outside the table."""
+    mhz = freq_hz / 1e6
+    for f_min, f_max, qp, avg in CONDUCTED_MAINS.get(standard, []):
+        if f_min <= mhz <= f_max:
+            t = math.log(mhz / f_min) / math.log(f_max / f_min)
+            return tuple(a + (b - a) * t for a, b in (qp, avg))
+    return None
 
 # CISPR 25 Class 5 approximate limits (automotive)
 CISPR_25_CLASS5_RADIATED = [

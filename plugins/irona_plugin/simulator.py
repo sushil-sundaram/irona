@@ -68,7 +68,7 @@ class Dialog(IronaDialog):
         g.SetDefaultCellBackgroundColour(colour(theme.SURFACE))
         g.SetDefaultCellTextColour(colour(theme.FOREGROUND))
         g.SetLabelBackgroundColour(colour(theme.BACKGROUND))
-        g.SetLabelTextColour(colour(theme.COMMENT))
+        g.SetLabelTextColour(colour(theme.FOREGROUND))
         g.SetGridLineColour(colour(theme.CURRENT_LINE))
         g.SetMinSize((-1, 190))
 

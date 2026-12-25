@@ -1,6 +1,7 @@
 """The design review's findings on small circuits: what must be reported, and what must not."""
 
 import json
+import math
 import shutil
 import tempfile
 import unittest
@@ -161,3 +162,23 @@ class TestExtraPacks(unittest.TestCase):
         self.assertEqual(merged.emission_standard(), "cispr-class-a")
         self.assertEqual(merged.get("min_track_width_outer_mm"), 0.10)
         self.assertEqual(merged.emission_limit(100e6, 10), 40.0)
+
+
+class TestMoreLimits(unittest.TestCase):
+    def rules(self, pack):
+        from irona import rules
+
+        return rules.RuleSet([rules.load_pack(pack)], {"copper_oz": 1, "net_voltage": {}})
+
+    def test_radiated_limits_above_1_ghz_are_at_3_m(self):
+        b = self.rules("cispr32-class-b")
+        self.assertEqual((b.emission_limit(2e9, 3), b.emission_limit(4e9, 3)), (50.0, 54.0))
+        self.assertEqual(self.rules("cispr32-class-a").emission_limit(2e9, 3), 56.0)
+
+    def test_mains_conducted_limits_slope_with_the_log_of_frequency(self):
+        b = self.rules("cispr32-class-b")
+        self.assertEqual(b.conducted_limit(150e3), (66.0, 56.0))
+        self.assertAlmostEqual(b.conducted_limit(math.sqrt(150e3 * 500e3))[0], 61.0)
+        self.assertEqual(b.conducted_limit(10e6), (60.0, 50.0))
+        self.assertEqual(self.rules("cispr32-class-a").conducted_limit(1e6), (73.0, 60.0))
+        self.assertIsNone(b.conducted_limit(50e6))
