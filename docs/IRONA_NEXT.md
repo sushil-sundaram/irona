@@ -224,9 +224,12 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 10. Packaging
 
-*   `requires-python >= 3.11` (`tomllib`) and package data for `rules/packs/*.toml`: done. Still to do: PyYAML
-    if §4/§5 keep YAML inputs (or TOML there too), optional `simcraft` extra, package data for `docs_kdt/**`. KiBot, ngspice, Freerouting and Java are external
-    tools reported by `irona versions`.
+*   **Done.** `requires-python >= 3.11` (`tomllib`); package data for the rule packs, the router pins and the KiBot
+    configuration, with a test that no data file is left out.
+*   Dropped: PyYAML (all inputs are TOML), `docs_kdt/**` (the KDT templates were not taken), and a `simcraft` extra:
+    `pysimcraft` comes from the SimCraft repository (`SIMCRAFT_PYTHON`), and naming it as a dependency would let pip
+    fetch whatever holds that name on the public index.
+*   KiBot, ngspice, Freerouting and Java are external tools reported by `irona versions`.
 
 ## 11. Suggested order
 
