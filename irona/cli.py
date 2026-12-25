@@ -23,6 +23,8 @@ from typing import Dict, List
 from irona.project import Project
 
 
+CHECKS = ("hot-loop", "return-paths", "ipc2221", "ipc2222", "teardrops", "ipc6012", "emc", "dfm")
+
 def _pairs(items: List[str], flag: str) -> Dict[str, float]:
     out: Dict[str, float] = {}
     for item in items or []:
@@ -291,7 +293,54 @@ def cmd_versions(args) -> int:
     return 0
 
 
+def cmd_sch_edit(args) -> int:
+    from irona import contract, schedit
+
+    op = {k: v for k, v in vars(args).items() if k in ("ref", "text", "name", "net", "value", "footprint", "sheet", "symbol")}
+    op["op"] = args.edit
+    if args.edit == "connect":
+        op["pin"] = args.pin
+    if args.edit == "add-part":
+        pairs = [p.split("=", 1) for p in args.pin]
+        bad = [p for p, pair in zip(args.pin, pairs) if len(pair) != 2 or [q[0] for q in pairs].count(pair[0]) > 1]
+        if bad:
+            refusal = contract.finding(args.ref, "SCH_BAD_PIN", "your_call",
+                                       f"--pin is PIN=NET, once per pin: {', '.join(bad)}")
+            return contract.run("sch edit", args.project, lambda: ([refusal], {"written": False}), args.out)
+        op["pins"] = dict(pairs)
+    return contract.run("sch edit", args.project, lambda: schedit.edit(args.project, op, args.dry_run), args.out)
+
+
+def cmd_sch_sync(args) -> int:
+    from irona import contract, schedit
+
+    return contract.run("sch sync", args.project,
+                        lambda: schedit.sync(args.project, args.model, args.dry_run), args.out)
+
+
+def cmd_bom(args) -> int:
+    from irona import bom, contract
+
+    return contract.run("bom", args.project, lambda: bom.build(args.project, args.fab, args.dry_run), args.out)
+
+
+def cmd_spice(args) -> int:
+    from irona import contract, spice
+
+    return contract.run("spice", args.project, lambda: spice.run(args.project), args.out)
+
+
 def cmd_review(args) -> int:
+    if args.summary or args.check:
+        from irona import contract, review_parts
+
+        try:
+            out = review_parts.summary(args.project) if args.summary else review_parts.check(args.project, args.check)
+        except (contract.MissingInput, FileNotFoundError) as e:
+            print(json.dumps(contract.finding("", "MISSING_INPUT", "needs_a_look", str(e))))
+            return contract.EXIT_MISSING
+        print(json.dumps(out, indent=2, default=str))
+        return 0
     from irona.sipi_review import SIPIReviewer
     from irona.circuit_review import CircuitReviewer
 
@@ -371,14 +420,45 @@ def main(argv=None) -> int:
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_circuit)
 
-    p = sub.add_parser("sch", help="build writes the KiCad schematic from circuit.toml")
-    p.add_argument("action", choices=["build"])
-    p.add_argument("project", help="project folder")
-    p.add_argument("--model", help="circuit model (default: <project>/circuit.toml)")
-    p.add_argument("--dry-run", action="store_true", help="build and check, but write nothing into the project")
-    p.add_argument("--force", action="store_true", help="replace an existing schematic (a copy is kept)")
-    p.add_argument("--out", help="write the result file here")
-    p.set_defaults(func=cmd_sch)
+    p = sub.add_parser("sch", help="write the schematic from circuit.toml, edit it, or sync model changes into it")
+    acts = p.add_subparsers(dest="action", required=True)
+
+    def action(name, help_text, func=cmd_sch_edit, parent=acts):
+        a = parent.add_parser(name, help=help_text)
+        a.add_argument("project", help="project folder")
+        a.add_argument("--dry-run", action="store_true", help="build and check, but write nothing into the project")
+        a.add_argument("--out", help="write the result file here")
+        a.set_defaults(func=func)
+        return a
+
+    a = action("build", "write the KiCad schematic from circuit.toml", cmd_sch)
+    a.add_argument("--model", help="circuit model (default: <project>/circuit.toml)")
+    a.add_argument("--force", action="store_true", help="replace an existing schematic (a copy is kept)")
+    a = action("sync", "carry circuit.toml changes into the existing schematic", cmd_sch_sync)
+    a.add_argument("--model", help="circuit model (default: <project>/circuit.toml)")
+
+    e = acts.add_parser("edit", help="one small change to the existing schematic")
+    e.add_argument("project", help="project folder")
+    edits = e.add_subparsers(dest="edit", required=True)
+
+    def change(name, help_text, *words):
+        a = edits.add_parser(name, help=help_text)
+        for w in words:
+            a.add_argument(w.lower(), metavar=w)
+        a.add_argument("--dry-run", action="store_true", help="check the change, but write nothing")
+        a.add_argument("--out", help="write the result file here")
+        a.set_defaults(func=cmd_sch_edit)
+        return a
+
+    change("set-value", "change a part's value", "REF", "TEXT")
+    change("set-footprint", "change a part's footprint", "REF", "TEXT")
+    change("set-field", "set a symbol field such as MPN or LCSC", "REF", "NAME", "TEXT")
+    change("connect", "move one unwired pin to a net (NC for unused)", "REF", "PIN", "NET")
+    a = change("add-part", "add a part with a label on each pin", "REF", "SYMBOL")
+    a.add_argument("--value")
+    a.add_argument("--footprint")
+    a.add_argument("--sheet", help="sheet name (default: the root sheet)")
+    a.add_argument("--pin", action="append", default=[], metavar="PIN=NET", required=True)
 
     p = sub.add_parser("board", help="init makes a new board from circuit.json and board.toml")
     p.add_argument("action", choices=["init"])
@@ -417,7 +497,23 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("review", help="SI/PI + circuit review")
     p.add_argument("project", type=Path)
+    only = p.add_mutually_exclusive_group()
+    only.add_argument("--summary", action="store_true", help="what the board is, in a few lines")
+    only.add_argument("--check", choices=CHECKS, help="run one check on its own")
     p.set_defaults(func=cmd_review)
+
+    p = sub.add_parser("bom", help="bill of materials in the chosen fab's columns")
+    p.add_argument("project", type=Path)
+    p.add_argument("--fab", choices=("auto", "jlcpcb", "pcbway", "generic"), default="auto",
+                   help="column layout (auto: from the project's fab rule pack)")
+    p.add_argument("--dry-run", action="store_true", help="report without writing the file")
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_bom)
+
+    p = sub.add_parser("spice", help="simulate the schematic's subcircuits in ngspice")
+    p.add_argument("project", type=Path)
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_spice)
 
     p = sub.add_parser("docs", help="report, schematic PDF, Gerbers, BOM and fab package")
     p.add_argument("project", type=Path)
