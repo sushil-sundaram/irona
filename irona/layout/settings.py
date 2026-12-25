@@ -103,7 +103,7 @@ def load_board(path: Path) -> BoardSettings:
 
 
 def load_placement(path: Path, refs: Iterable[str]) -> Placement:
-    keys = ("fixed", "edge", "anchors", "hot_loop", "halo_mm", "groups", "group_order")
+    keys = ("fixed", "accepted", "edge", "anchors", "hot_loop", "halo_mm", "groups", "group_order")
     data, problems = _read(path, keys)
     refs, out = set(refs), Placement()
 
@@ -127,9 +127,14 @@ def load_placement(path: Path, refs: Iterable[str]) -> Placement:
     for ref, at in table("fixed").items():
         known(ref, "fixed")
         if _numbers(at, 3):
-            out.fixed[ref] = (float(at[0]), float(at[1]), int(at[2]) % 360)
+            out.fixed[ref] = (float(at[0]), float(at[1]), float(at[2]) % 360)
         else:
             problems.append(f"fixed {ref}: needs [x, y, rotation]")
+    for ref, at in table("accepted").items():  # written by the KiCad plugin; parts since removed are ignored
+        if not _numbers(at, 3):
+            problems.append(f"accepted {ref}: needs [x, y, rotation]")
+        elif ref in refs:
+            out.fixed.setdefault(ref, (float(at[0]), float(at[1]), float(at[2]) % 360))
     for ref, side in table("edge").items():
         known(ref, "edge")
         if side in EDGES:

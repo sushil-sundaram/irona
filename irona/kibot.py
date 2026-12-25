@@ -141,6 +141,8 @@ def _run(pr: Project, dest: Path) -> Result:
     name = work.name
     try:
         if not _runner(work):
+            if Path("/.flatpak-info").exists():  # inside KiCad: a download would not help
+                return Result(skipped="KiBot cannot run inside KiCad's sandbox: run `irona docs` in a terminal")
             return Result(skipped=f"KiBot was not found; to get it run `docker pull {IMAGE}` (about 5 GB)")
         inside = _copy_project(Path(pr.dir).resolve(), work)
         command = _runner(work, inside, name)

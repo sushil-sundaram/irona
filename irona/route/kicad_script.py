@@ -19,15 +19,7 @@ def net(board, name):
     return found
 
 
-def run(spec):
-    board = pcbnew.LoadBoard(spec["board"])
-    remove, nets = spec.get("remove"), set(spec.get("remove_nets", []))
-    for item in list(board.GetTracks()):
-        if remove == "all" or (not item.IsLocked() and (remove == "unlocked" or item.GetNetname() in nets)):
-            board.RemoveNative(item)  # Remove() hands the item to Python, whose cleanup can segfault
-    if spec.get("ses") and not pcbnew.ImportSpecctraSES(board, spec["ses"]):
-        raise SystemExit("KiCad could not import the Freerouting session file")
-
+def add_copper(board, spec):
     for t in spec.get("tracks", []):
         track = pcbnew.PCB_TRACK(board)
         track.SetStart(point(t["start"]))
@@ -52,6 +44,17 @@ def run(spec):
         via.SetLocked(spec.get("lock", False))
         board.Add(via)
 
+
+def run(spec):
+    board = pcbnew.LoadBoard(spec["board"])
+    remove, nets = spec.get("remove"), set(spec.get("remove_nets", []))
+    for item in list(board.GetTracks()):
+        if remove == "all" or (not item.IsLocked() and (remove == "unlocked" or item.GetNetname() in nets)):
+            board.RemoveNative(item)  # Remove() hands the item to Python, whose cleanup can segfault
+    if spec.get("ses") and not pcbnew.ImportSpecctraSES(board, spec["ses"]):
+        raise SystemExit("KiCad could not import the Freerouting session file")
+
+    add_copper(board, spec)
     if len(board.Zones()):
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(spec["out"], board)
