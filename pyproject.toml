@@ -18,4 +18,4 @@ irona = "irona.cli:main"
 include = ["irona*"]
 
 [tool.setuptools.package-data]
-irona = ["happy/*.md", "happy/**/*.md", "rules/packs/*.toml", "kibot.yaml"]
+irona = ["happy/*.md", "happy/**/*.md", "rules/packs/*.toml", "route/versions.toml", "kibot.yaml"]
