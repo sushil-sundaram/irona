@@ -84,13 +84,20 @@ python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona sch build PROJECT [--model FILE] [--dry-run] [--force] [--out FILE]
+python3 -m irona sch sync  PROJECT [--model FILE] [--dry-run] [--out FILE]
+python3 -m irona sch edit  PROJECT set-value|set-footprint REF TEXT [--dry-run] [--out FILE]
+python3 -m irona sch edit  PROJECT set-field REF NAME TEXT
+python3 -m irona sch edit  PROJECT add-part REF SYMBOL --pin PIN=NET ... [--value V] [--footprint F] [--sheet NAME]
+python3 -m irona sch edit  PROJECT connect REF PIN NET
 python3 -m irona board init PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona place PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona route install [--orthoroute]
 python3 -m irona route critical PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
-python3 -m irona review PROJECT
+python3 -m irona review PROJECT [--summary | --check NAME]
+python3 -m irona bom    PROJECT [--fab auto|jlcpcb|pcbway|generic] [--dry-run] [--out FILE]
+python3 -m irona spice  PROJECT [--out FILE]                 # needs ngspice
 python3 -m irona docs   PROJECT [--out DIR] [--check]
 python3 -m irona mcp    [--project PROJECT]
 ```
@@ -100,6 +107,14 @@ python3 -m irona mcp    [--project PROJECT]
 `drc` and `erc` follow Irona's command contract: one JSON finding per line (`ref`, `code`, `bucket`, `message`, `fixable`), where `bucket` is `your_call` (blocks approval), `suggested` (advisory) or `needs_a_look` (crash or out of scope). They exit 0 when the check ran, even if it found errors; 1 when it crashed; 10 when a required input or tool is missing. `--out FILE` also writes a result file with the counts, a digest of the project's input files and the engine's report. `versions` prints the versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona (`null` when not found).
 
 `drc --kicad` and `erc --kicad` run KiCad's own checks (`kicad-cli`, native or the `org.kicad.KiCad` Flatpak) and report them in the same format; `drc --kicad` also says when the generated rules file is missing or out of date.
+
+`review --summary` says what the board is (size, layers, part counts, ICs, supply nets) in a few lines. `review --check` runs one of `hot-loop`, `return-paths`, `ipc2221`, `ipc2222`, `teardrops`, `ipc6012`, `emc` or `dfm`.
+
+`bom` writes `irona-out/bom/` in the chosen fab's columns from the schematic, leaving out parts marked "do not populate". Part numbers come from the `LCSC`, `MPN` and `Manufacturer` symbol fields, and parts without one are listed. `spice` solves the dividers, filters, decoupling and similar blocks found in the schematic in ngspice and reports the ones that fail or could not be simulated.
+
+### Changing an approved schematic
+
+`sch edit` makes one small change and `sch sync` carries the changes in `circuit.toml` into the existing schematic; neither redraws it, and `sync` removes nothing. Each run is tried on a copy first: KiCad's netlist there must equal the old one plus exactly the asked changes, or nothing is written. The old sheets are kept in `irona-out/sch-backup/`. A new part is placed below the sheet's contents with a global label on each pin. A pin with wires or a power symbol on it is not reconnected (do that in KiCad), and nothing is changed while the schematic is open in KiCad.
 
 ### circuit.json
 

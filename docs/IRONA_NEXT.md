@@ -14,7 +14,7 @@
 | §2.2 `rules build` / `rules check`, `drc --kicad`, `erc --kicad` | **Done** (2026-12-09). `irona/rules/`, `irona/kicad_cli.py`. |
 | §2.3 Assistant removal | **Done**. |
 | §3 rule packs | **Done** (2026-12-09), in TOML rather than YAML (KiCad's Python has `tomllib` but no PyYAML). See notes under §3. |
-| §4 `circuit.json` | **Done** (2026-12-09): `irona circuit export`, every reader switched, samples converted. Model format decided: TOML. Generator `irona sch build` built 2026-12-24 (not `sch edit`). |
+| §4 `circuit.json` | **Done** (2026-12-09): `irona circuit export`, every reader switched, samples converted. Model format decided: TOML. Generator `irona sch build` built 2026-12-24; `sch edit` and `sch sync` 2026-12-25. |
 | §11 step 5 spikes | **Mostly done** (2026-12-09): schematic round trip passed, SimCraft thermal comparison failed its criterion, SimCraft EMI sized from its guide (not run). Freerouting and KiBot ran; kipy connected but its board edits were not reached. See "Spike results" at the end. |
 | §5 board and placement | **Done** (2026-12-24): `irona board init`, `irona place`, `irona/layout/`. Settings are TOML. Tried on the buck sample only. |
 | §6 routing | **Done** (2026-12-24): `irona route critical` (KiCadRoutingTools), `route auto` (Freerouting; OrthoRoute on large boards), `route install`. Tried on the buck sample only; no real 4-layer or large board. System Java, no pinned JRE. |
@@ -22,6 +22,7 @@
 | §8 documentation | **Done** (2026-12-24): `irona docs` runs KiBot with `irona/kibot.yaml`; the KDT templates were not taken. |
 | §9 KiCad plugin | **Built** (2026-12-25): `plugins/irona_plugin/`, preview and Accept. Not yet tried on screen in KiCad. |
 | §10 packaging | **Done** (2026-12-25). |
+| §2.2 `spice`, `bom`, `review --summary` / `--check` | **Done** (2026-12-25). |
 
 ## 1. Fixes made earlier and then reverted
 
@@ -161,8 +162,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
     not YAML and not a Python module. Calculations are stored as numbers plus notes text, and Irona never runs
     user code. The schema and the generator are the next work in §4.
 *   **Generator built (2026-12-24).** `irona/schgen/`, `irona sch build PROJECT`; design in
-    `docs/superpowers/specs/2026-12-24-schematic-generator-design.md`. `sch edit` and syncing a changed model into an
-    approved schematic are not built. The `buck_12v_3v3` sample is generated from its `circuit.toml`; `test_proj` is
+    `docs/superpowers/specs/2026-12-24-schematic-generator-design.md`. `sch edit` and `sch sync` (`irona/schedit.py`, 2026-12-25)
+    change an approved schematic in place; wired pins are left for KiCad. The `buck_12v_3v3` sample is generated from its `circuit.toml`; `test_proj` is
     still hand-made.
 *   "Hybrid" rule: the model generates the first schematic; after the first approval the `.kicad_sch` files are the
     truth, and Irona only edits them in place and re-derives `circuit.json`. Spike: a generated sheet and an Irona
