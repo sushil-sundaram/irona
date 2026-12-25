@@ -19,7 +19,7 @@ from tests.helpers import ProjectTestCase
 def fake_run(returncode=0, stderr="", seen=None):
     """Stands in for subprocess.run: writes one output into the work folder, as KiBot would."""
     def run(cmd, **kw):
-        if "inspect" in cmd:
+        if "inspect" in cmd or "info" in cmd:
             return subprocess.CompletedProcess(cmd, 0, "", "")
         if seen is not None:
             seen.append(cmd)
@@ -59,6 +59,19 @@ class TestRunner(ProjectTestCase):
         self.run_with(["docker"], fake_run(seen=seen))
         for flag in ("--pull=never", "--network=none", kibot.IMAGE):
             self.assertIn(flag, seen[0])
+
+    def test_rootless_docker_is_not_given_a_user_that_cannot_write(self):
+        for options, expected in ((b"[name=seccomp name=rootless]", False), (b"[name=seccomp]", True)):
+            seen = []
+            inner = fake_run(seen=seen)
+
+            def run(cmd, **kw):
+                if "info" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, options, b"")
+                return inner(cmd, **kw)
+
+            self.run_with(["docker"], run)
+            self.assertEqual("-u" in seen[-1], expected)
 
     def test_no_tool_is_a_skip_with_the_pull_command(self):
         got = self.run_with([], fake_run())

@@ -75,9 +75,69 @@ def get(mpn: str, project: Path, field: Optional[str] = None) -> Dict[str, Any]:
             "ignored": ignored, "file": data["file"]}
 
 
-def _names(text: str) -> set:
+def pin_names(text: str) -> set:
     """`~{RESET}/IO3` -> {"RESET", "IO3"}: a pin may go by any of its names."""
     return {n for n in re.split(r"[/|,]", re.sub(r"~\{([^}]*)\}", r"\1", str(text)).upper().replace(" ", "")) if n}
+
+
+def lookup(mpn: str, project: Optional[str]) -> Optional[Dict[str, Any]]:
+    """`get` for the review: None when nothing is known, or a facts file cannot be read."""
+    try:
+        part = get(mpn, Path(project or "."))
+    except contract.MissingInput:
+        return None
+    return part if part["status"] == "known" else None
+
+
+def value(part: Dict[str, Any], field: str, bound: str) -> Optional[float]:
+    found = part["facts"].get(field, {}).get(bound)
+    return float(found) if isinstance(found, (int, float)) else None
+
+
+def where(entry: Dict[str, Any]) -> str:
+    return f"{Path(str(entry['source'])).name} rev {entry['revision']}, page {entry['page']}"
+
+
+def supply_findings(schematic: Dict[str, Any], project: Path) -> List[Dict[str, Any]]:
+    """Review findings for parts powered outside what their datasheet allows (voltage read from the net's name)."""
+    import sys
+
+    happy = str(Path(__file__).resolve().parent / "happy")
+    if happy not in sys.path:
+        sys.path.append(happy)
+    from kicad_utils import parse_voltage_from_net_name  # vendored kicad-happy
+
+    parts = {c["reference"]: c.get("mpn") or c.get("value", "") for c in schematic.get("components", [])}
+    out, seen = [], set()
+    for net, info in (schematic.get("nets") or {}).items():
+        volts = parse_voltage_from_net_name(net)
+        if volts is None:
+            continue
+        for pin in info.get("pins", []):
+            ref = pin.get("component")
+            if pin.get("pin_type") != "power_in" or (ref, net) in seen or not parts.get(ref):
+                continue
+            part = lookup(parts[ref], project)
+            if not part:
+                continue
+            seen.add((ref, net))
+            facts = part["facts"]
+            top = value(part, "supply_abs_max", "max")
+            low, high = value(part, "supply_voltage", "min"), value(part, "supply_voltage", "max")
+            if top is not None and volts > top:
+                severity, text = "error", (f"above its absolute maximum of {top:g} V "
+                                           f"({where(facts['supply_abs_max'])})")
+            elif (low is not None and volts < low) or (high is not None and volts > high):
+                severity, text = "warning", (f"outside its {'' if low is None else f'{low:g} V'} to "
+                                             f"{'' if high is None else f'{high:g} V'} operating range "
+                                             f"({where(facts['supply_voltage'])})")
+            else:
+                continue
+            out.append({"severity": severity, "category": "datasheet", "rule_id": "DS-SUPPLY",
+                        "summary": f"{ref} ({parts[ref]}) is powered from {net}, {volts:g} V: {text}.",
+                        "recommendation": "Power the part from a rail inside its datasheet range.",
+                        "components": [ref], "nets": [net]})
+    return out
 
 
 def compare(parts: List[Dict[str, Any]], project: Path) -> list:
@@ -102,7 +162,7 @@ def compare(parts: List[Dict[str, Any]], project: Path) -> list:
                                                  f"{ref} ({part['mpn']}): the symbol has pin {number} ({name or 'unnamed'}), "
                                                  f"which the stored pin table does not."))
                 continue
-            if name and name != number and stored.get("name") and not _names(name) & _names(stored["name"]):
+            if name and name != number and stored.get("name") and not pin_names(name) & pin_names(stored["name"]):
                 bad += 1
                 findings.append(contract.finding(ref, "PIN_NAME_MISMATCH", "your_call",
                                                  f"{ref} ({part['mpn']}): pin {number} is {name} here and {stored['name']} "

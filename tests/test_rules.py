@@ -96,7 +96,7 @@ class TestPacks(unittest.TestCase):
         self.assertEqual(table, [tuple(x) for x in emc.STANDARDS["cispr-class-b"]])
         self.assertEqual(rs.emission_limit(100e6), 30.0)
         self.assertAlmostEqual(rs.emission_limit(100e6, distance_m=3), 30.0 + 20 * 0.5228787, places=3)
-        self.assertIsNone(rs.emission_limit(5e9))
+        self.assertIsNone(rs.emission_limit(7e9))  # past the last band
 
 
 class TestKiCadFiles(unittest.TestCase):

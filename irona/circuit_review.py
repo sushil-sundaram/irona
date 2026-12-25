@@ -277,6 +277,8 @@ class CircuitReviewer:
                     "nets": f.get("nets") or [],
                 })
 
+        from irona import facts
+        findings += facts.supply_findings(sch_data, Path(pcb_path).parent)
         findings = stages.ready(findings, stage)
         if stage != "routed":
             for fab in dfm_data.values():

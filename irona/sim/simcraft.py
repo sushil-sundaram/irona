@@ -4,9 +4,11 @@ import importlib
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Tuple
@@ -63,8 +65,18 @@ def session():
         client = module.connect(port=_free_port(), binary=binary)
     except (module.SimCraftError, OSError) as e:
         raise MissingInput(f"SimCraft did not start: {e} (start SimCraft once so that it creates its token)")
-    with client:
-        yield client
+    # `kill` would otherwise end Irona without closing the client, leaving `simcraft serve` running.
+    def stop(signum, frame):
+        raise SystemExit(128 + signum)
+
+    main_thread = threading.current_thread() is threading.main_thread()
+    before = signal.signal(signal.SIGTERM, stop) if main_thread else None
+    try:
+        with client:
+            yield client
+    finally:
+        if main_thread:
+            signal.signal(signal.SIGTERM, before if before is not None else signal.SIG_DFL)
 
 
 NO_KICAD = "KiCad's Python was not found"

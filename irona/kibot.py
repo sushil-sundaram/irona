@@ -45,10 +45,21 @@ def _runner(work: Path, inside: str = ".", name: str = "irona-kibot") -> Optiona
             found = False
         if found:
             user = ["--userns=keep-id"] if engine == "podman" else []
-            ids = ["-u", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []
+            # Under rootless Docker the container's root is already this user; any other id cannot write the folder.
+            ids = ["-u", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") and not _rootless(exe, engine) else []
             return [exe, "run", "--rm", "--name", name, "--pull=never", "--network=none", *user, *ids, "-e", "HOME=/tmp",
                     "-v", f"{work}:/work:Z", "-w", f"/work/{inside}", IMAGE, "kibot"]
     return None
+
+
+def _rootless(exe: str, engine: str) -> bool:
+    if engine != "docker":
+        return False
+    try:
+        r = subprocess.run([exe, "info", "-f", "{{.SecurityOptions}}"], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return b"rootless" in (r.stdout or b"")
 
 
 def _stopped() -> Optional[str]:

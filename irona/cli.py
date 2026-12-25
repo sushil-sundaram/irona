@@ -38,10 +38,10 @@ def _pairs(items: List[str], flag: str) -> Dict[str, float]:
 def cmd_sim(args) -> int:
     from irona.simulation import BoardSimulator
 
-    if args.target[0] in ("dc", "thermal") and len(args.target) == 2:
+    if args.target[0] in ("dc", "thermal", "emi") and len(args.target) == 2:
         return _sim_engine(args, args.target[0], Path(args.target[1]))
     if len(args.target) != 1:
-        raise SystemExit("usage: irona sim [dc|thermal] PROJECT")
+        raise SystemExit("usage: irona sim [dc|thermal|emi] PROJECT")
     if args.quick or args.mesh is not None or args.out:
         raise SystemExit("--quick, --mesh and --out belong to `irona sim dc` and `irona sim thermal`")
     args.project = Path(args.target[0])
@@ -69,14 +69,20 @@ def _sim_engine(args, kind: str, project: Path) -> int:
 
     if args.current or args.power or args.save or args.check or args.ambient is not None:
         raise SystemExit(f"`irona sim {kind}` reads its inputs from sim.toml")
-    if (args.quick or args.mesh is not None) and kind != "thermal":
-        raise SystemExit("--quick and --mesh belong to `irona sim thermal`")
+    if args.quick and kind != "thermal":
+        raise SystemExit("--quick belongs to `irona sim thermal`")
+    if args.mesh is not None and kind == "dc":
+        raise SystemExit("--mesh belongs to `irona sim thermal` and `irona sim emi`")
 
     def engine():
         if args.quick:
             return commands.run_quick(project)
         if kind == "dc":
             return commands.run_dc(project)
+        if kind == "emi":
+            from irona.sim import emi
+
+            return emi.run_emi(project, 0.5 if args.mesh is None else args.mesh)
         return commands.run_thermal(project, 0.5 if args.mesh is None else args.mesh)
 
     return contract.run(f"sim {kind}", project, engine, args.out)
@@ -406,9 +412,9 @@ def main(argv=None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("sim", help="`sim dc|thermal PROJECT` runs SimCraft (inputs: sim.toml); `sim PROJECT` gives "
+    p = sub.add_parser("sim", help="`sim dc|thermal|emi PROJECT` runs SimCraft (inputs: sim.toml); `sim PROJECT` gives "
                                    "the quick DC, thermal and impedance estimates")
-    p.add_argument("target", nargs="+", metavar="[dc|thermal] PROJECT")
+    p.add_argument("target", nargs="+", metavar="[dc|thermal|emi] PROJECT")
     p.add_argument("--current", action="append", metavar="NET=AMPS", help="load current on a net (repeatable)")
     p.add_argument("--power", action="append", metavar="REF=WATTS", help="power dissipated by a part (repeatable)")
     p.add_argument("--ambient", type=float, help="ambient temperature, °C (default 25)")
@@ -416,7 +422,7 @@ def main(argv=None) -> int:
     p.add_argument("--check", action="store_true", help="exit 1 if any limit is exceeded")
     p.add_argument("--quick", action="store_true", help="thermal: the lumped estimate instead of SimCraft")
     p.add_argument("--mesh", type=float, help="thermal: element size, mm (default 0.5)")
-    p.add_argument("--out", help="dc, thermal: write a result file (JSON) here")
+    p.add_argument("--out", help="dc, thermal, emi: write a result file (JSON) here")
     p.set_defaults(func=cmd_sim)
 
     p = sub.add_parser("check", help="DRC + ERC")

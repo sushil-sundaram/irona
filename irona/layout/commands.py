@@ -191,7 +191,7 @@ def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -
     root = sexpr.parse(pcb.read_text(encoding="utf-8"))
     if not force and any(sexpr.child(root, kind) for kind in ("segment", "arc", "via")):
         return [finding(pcb.name, "BOARD_HAS_TRACKS", "your_call",
-                        "The board has tracks, which moving parts would break; --force places anyway.")], {}
+                        "The board has tracks, which moving parts would break; `irona place --force` places anyway.")], {}
 
     components = {c["ref"]: c for c in data["components"]}
     try:

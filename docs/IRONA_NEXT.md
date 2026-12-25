@@ -18,7 +18,7 @@
 | §11 step 5 spikes | **Mostly done** (2026-12-09): schematic round trip passed, SimCraft thermal comparison failed its criterion, SimCraft EMI sized from its guide (not run). Freerouting and KiBot ran; kipy connected but its board edits were not reached. See "Spike results" at the end. |
 | §5 board and placement | **Done** (2026-12-24): `irona board init`, `irona place`, `irona/layout/`. Settings are TOML. Tried on the buck sample only. |
 | §6 routing | **Done** (2026-12-24): `irona route critical` (KiCadRoutingTools), `route auto` (Freerouting; OrthoRoute on large boards), `route install`. Tried on the buck sample only; no real 4-layer or large board. System Java, no pinned JRE. |
-| §7 simulation | **Done** except `sim emi` (2026-12-24): `irona sim dc` / `sim thermal` through SimCraft. SimCraft limit line (§3) waits for `sim emi`. |
+| §7 simulation | **Done** (2026-12-24, `sim emi` 2026-12-25): `irona sim dc` / `sim thermal` / `sim emi` through SimCraft. `sim emi` needs a SimCraft with P4.8a (board copper in the field solver), not yet on its main branch. It compares with the rule pack's limit itself. |
 | §8 documentation | **Done** (2026-12-24): `irona docs` runs KiBot with `irona/kibot.yaml`; the KDT templates were not taken. |
 | §9 KiCad plugin | **Built** (2026-12-25): `plugins/irona_plugin/`, preview and Accept. Not yet tried on screen in KiCad. |
 | §10 packaging | **Done** (2026-12-25). |
