@@ -140,6 +140,33 @@ def cmd_drc(args) -> int:
     return contract.run("drc", args.project, engine, args.out, packs=_packs_of(args.project))
 
 
+def cmd_facts_get(args) -> int:
+    from irona import contract, facts
+
+    try:
+        print(json.dumps(facts.get(args.mpn, args.project, args.field), indent=2, default=str))
+    except contract.MissingInput as e:
+        print(json.dumps(contract.finding("", "MISSING_INPUT", "needs_a_look", str(e))))
+        return contract.EXIT_MISSING
+    return 0
+
+
+def cmd_facts_check(args) -> int:
+    from irona import contract, facts
+
+    return contract.run("facts", args.project, lambda: (facts.check(args.project), {}), args.out)
+
+
+def cmd_routable(args) -> int:
+    from irona import contract, routability
+
+    def engine():
+        pr = _open_project(args.project)
+        return routability.check(_require(pr.pcb, ".kicad_pcb", pr.dir)), {}
+
+    return contract.run("routable", args.project, engine, args.out, packs=_packs_of(args.project))
+
+
 def _kicad_drc(pr):
     """KiCad's DRC, plus a finding when the generated rules file is missing or out of date."""
     from irona import contract, kicad_cli, rules
@@ -335,7 +362,7 @@ def cmd_review(args) -> int:
         from irona import contract, review_parts
 
         try:
-            out = review_parts.summary(args.project) if args.summary else review_parts.check(args.project, args.check)
+            out = review_parts.summary(args.project) if args.summary else review_parts.check(args.project, args.check, args.stage)
         except (contract.MissingInput, FileNotFoundError) as e:
             print(json.dumps(contract.finding("", "MISSING_INPUT", "needs_a_look", str(e))))
             return contract.EXIT_MISSING
@@ -346,9 +373,17 @@ def cmd_review(args) -> int:
 
     pr = Project(args.project)
     result = {
-        "sipi": SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report() if pr.pcb else None,
-        "circuit": CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review") if pr.sch and pr.pcb else None,
+        "sipi": SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report(args.stage) if pr.pcb else None,
+        "circuit": CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review", args.stage)
+                   if pr.sch and pr.pcb else None,
     }
+    if result["sipi"] or result["circuit"]:
+        from irona.suppress import Suppressions
+
+        used = {i for part in (result["sipi"], result["circuit"]) if part for i in part.pop("suppressions_used")}
+        if result["circuit"]:
+            del result["circuit"]["suppressions"]
+        result["suppressions"] = Suppressions(Path(args.project)).report(used)
     print(json.dumps(result, indent=2, default=str))
     return 0
 
@@ -358,7 +393,7 @@ def cmd_docs(args) -> int:
 
     out = DocumentationGenerator(args.project, Path(args.out) if args.out else None).build_all()
     print(json.dumps(out, indent=2, default=str))
-    return 1 if args.check and out["failed"] else 0
+    return 1 if args.check and (out["failed"] or out["missing"]) else 0
 
 
 def cmd_mcp(args) -> int:
@@ -396,6 +431,24 @@ def main(argv=None) -> int:
     p.add_argument("--kicad", action="store_true", help="run KiCad's own DRC (kicad-cli) against the generated rules")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_drc)
+
+    p = sub.add_parser("routable", help="can the placed board be routed at all? rule areas, closed-in pads, narrow gaps "
+                                        "(exit 0 ran, 1 crashed, 10 missing input)")
+    p.add_argument("project", type=Path)
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_routable)
+
+    p = sub.add_parser("facts", help="datasheet facts per part number, each with its file, revision and page")
+    facts_sub = p.add_subparsers(dest="facts_command", required=True)
+    f = facts_sub.add_parser("get", help="print what is stored for a part number (JSON)")
+    f.add_argument("mpn")
+    f.add_argument("field", nargs="?", help='one fact, or "pins"')
+    f.add_argument("--project", type=Path, default=Path("."), help="where to look for facts/ (default: here)")
+    f.set_defaults(func=cmd_facts_get)
+    f = facts_sub.add_parser("check", help="compare the schematic's symbols with the stored pin tables")
+    f.add_argument("project", type=Path)
+    f.add_argument("--out", help="write a result file (JSON) here")
+    f.set_defaults(func=cmd_facts_check)
 
     p = sub.add_parser("erc", help="electrical-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
     p.add_argument("project", type=Path)
@@ -500,6 +553,8 @@ def main(argv=None) -> int:
     only = p.add_mutually_exclusive_group()
     only.add_argument("--summary", action="store_true", help="what the board is, in a few lines")
     only.add_argument("--check", choices=CHECKS, help="run one check on its own")
+    p.add_argument("--stage", choices=("unplaced", "placed", "routed"),
+                   help="how far along the board is (default: read from the board)")
     p.set_defaults(func=cmd_review)
 
     p = sub.add_parser("bom", help="bill of materials in the chosen fab's columns")

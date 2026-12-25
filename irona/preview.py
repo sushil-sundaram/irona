@@ -38,7 +38,7 @@ def _xy(node) -> Tuple[float, float]:
 
 
 def file_state(pcb: Path):
-    """The parts, tracks and vias of a saved board, comparable with `kicad_board.state`."""
+    """The parts, tracks, vias and outline of a saved board, comparable with `kicad_board.state`."""
     root = sexpr.parse(Path(pcb).read_text(encoding="utf-8"))
     parts, copper = [], []
     for node in sexpr.children(root, "footprint"):
@@ -50,7 +50,17 @@ def file_state(pcb: Path):
     for kind in ("segment", "arc"):
         copper += [(_xy(sexpr.child(n, "start")), _xy(sexpr.child(n, "end"))) for n in sexpr.children(root, kind)]
     copper += [(_xy(sexpr.child(n, "at")),) * 2 for n in sexpr.children(root, "via")]
-    return sorted(parts), sorted(copper)
+    outline = []
+    for kind, keys in (("line", ("start", "end")), ("rect", ("start", "end")), ("arc", ("start", "end")),
+                       ("circle", ("center", "end")), ("poly", ())):
+        for n in sexpr.children(root, f"gr_{kind}"):
+            if sexpr.value(sexpr.child(n, "layer")) != "Edge.Cuts":
+                continue
+            points = [_xy(sexpr.child(n, k)) for k in keys]
+            if kind == "poly":
+                points = [_xy(p) for p in sexpr.children(sexpr.child(n, "pts"), "xy")]
+            outline.append(outline_item(kind, *points))
+    return sorted(parts), sorted(copper), sorted(outline)
 
 
 def _files(project_dir: Path) -> Tuple[Path, Path]:
@@ -59,7 +69,15 @@ def _files(project_dir: Path) -> Tuple[Path, Path]:
 
 
 def stamp(pcb: Path) -> Tuple[bytes, ...]:
-    return tuple(p.read_bytes() if p.exists() else b"" for p in _files(Path(pcb).parent))
+    """The contents of everything a preview is worked out from."""
+    files = [*_files(Path(pcb).parent), Path(pcb).parent / "routing.toml", Path(pcb).parent / "circuit.json"]
+    return tuple(p.read_bytes() if p.exists() else b"" for p in files)
+
+
+def outline_item(kind: str, *points) -> tuple:
+    """One Edge.Cuts drawing, the same whether read from the file or from the open board."""
+    pts = [(round(x, 3), round(y, 3)) for x, y in points]
+    return (kind, tuple(pts if kind == "circle" else sorted(pts)))
 
 
 def _from_saved(project_dir: Path, run) -> Tuple[Path, Any, Tuple[bytes, ...], List, Dict]:

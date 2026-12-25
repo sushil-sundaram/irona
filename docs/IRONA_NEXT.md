@@ -108,8 +108,8 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 ## 3. Rule packs (standards as data)
 
 *   TOML files in `irona/rules/packs/`: name, version, kind (`fab`, `ipc`, `emissions`), source document and date
-    read, values. First release: `pcbpower-india-standard`, `ipc2221-class2`, `cispr32-class-b`. Later: JLCPCB,
-    IPC class 3, CISPR class A (same format).
+    read, values. First release: `pcbpower-india-standard`, `ipc2221-class2`, `cispr32-class-b`. Added later (2026-12-25):
+    `jlcpcb-standard`, `ipc2221-class3`, `cispr32-class-a`.
 *   Each key is marked `min` (larger wins), `max` (smaller wins) or `set` (intersection) so packs can be merged.
     IPC spacing is a table by voltage. A project net-class value is used only if stricter than the pack.
 *   A project selects packs in `rules/project.toml`, with its copper weight, IPC columns and net voltages.

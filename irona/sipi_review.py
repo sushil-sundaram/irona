@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Dict, List, Any, Tuple, Optional
 
 
+from irona import stage as stages
+from irona.board import Board
 from irona.drc import DRCEngine
 from irona.sim.commands import latest
 from irona.simulation import BoardSimulator
@@ -47,6 +49,7 @@ class SIPIReviewer:
         if not self.pcb_path.exists():
             raise FileNotFoundError(f"PCB file not found: {self.pcb_path}")
 
+        self.board = Board(self.pcb_path)
         self.drc_engine = DRCEngine(self.pcb_path)
         self.drc_report = self.drc_engine.run_drc()
 
@@ -372,23 +375,27 @@ class SIPIReviewer:
     # =========================================================================
     # COMPREHENSIVE SCORECARD & REPORT COMPILATION
     # =========================================================================
-    def generate_review_report(self) -> Dict[str, Any]:
+    def section(self, rule_id: str, stage: Optional[str] = None) -> Dict[str, Any]:
+        """One section's result; a section the board is not far enough along for says so and has no score."""
+        result = dict(getattr(self, RULE_IDS[rule_id])(), rule_id=rule_id)
+        waiting = stages.needs(rule_id, stage or stages.detect(self.board))
+        if waiting:
+            result.update(score=None, status="not run", findings=[f"ℹ️ not run yet: needs {waiting}"])
+        return result
+
+    def generate_review_report(self, stage: Optional[str] = None) -> Dict[str, Any]:
         """
         Runs all review modules and compiles a quantitative scorecard and executive summary.
         """
-        categories = [
-            self.evaluate_smps_hot_loop(),
-            self.evaluate_return_paths(),
-            self.evaluate_ipc_2221(),
-            self.evaluate_ipc_2222(),
-            self.evaluate_ipc_2223_teardrops(),
-            self.evaluate_ipc_6012_a600()
-        ]
+        stage = stage or stages.detect(self.board)
+        categories = [self.section(rule_id, stage) for rule_id in RULE_IDS]
 
-        total_score = sum(c["score"] for c in categories) / len(categories)
-        total_score = round(total_score, 1)
+        scores = [c["score"] for c in categories if c["score"] is not None]
+        total_score = round(sum(scores) / len(scores), 1) if scores else None
 
-        if total_score >= 95.0:
+        if total_score is None:
+            letter_grade = "not run"
+        elif total_score >= 95.0:
             letter_grade = "A+"
         elif total_score >= 90.0:
             letter_grade = "A"
@@ -404,16 +411,20 @@ class SIPIReviewer:
         warning_findings = []
         passed_findings = []
 
-        for cat in categories:
-            for f in cat["findings"]:
-                if f.startswith("❌"):
-                    critical_findings.append(f)
-                elif f.startswith("⚠️"):
-                    warning_findings.append(f)
-                elif f.startswith("✅"):
-                    passed_findings.append(f)
+        from irona.suppress import Suppressions
+        suppressions = Suppressions(self.pcb_path.parent)
+        standing, suppressed_findings = suppressions.split_lines(categories)
+        for f in standing:
+            if f.startswith("❌"):
+                critical_findings.append(f)
+            elif f.startswith("⚠️"):
+                warning_findings.append(f)
+            elif f.startswith("✅"):
+                passed_findings.append(f)
 
         return {
+            "stage": stage,
+            "not_run": [c["rule_id"] for c in categories if c["score"] is None],
             "overall_score": total_score,
             "letter_grade": letter_grade,
             "ipc_class_target": "IPC-6012 Class 3 / Class 2",
@@ -423,6 +434,8 @@ class SIPIReviewer:
             "critical_findings": critical_findings,
             "warning_findings": warning_findings,
             "passed_findings": passed_findings,
+            "suppressed_findings": suppressed_findings,
+            "suppressions_used": sorted(suppressions.used),
             "actionable_improvements": [
                 "Keep Cin decoupling capacitor within 10mm of IC VIN pin to minimize high di/dt loop inductance.",
                 "Maintain continuous ground plane directly underneath all switching nodes and power tracks.",
@@ -431,6 +444,12 @@ class SIPIReviewer:
             ]
         }
 
+
+
+# The id each section goes by in `.kicad-happy.json` suppressions.
+RULE_IDS = {"SI-HOTLOOP": "evaluate_smps_hot_loop", "SI-RETURN": "evaluate_return_paths", "IPC-2221": "evaluate_ipc_2221",
+            "IPC-2222": "evaluate_ipc_2222", "IPC-2223": "evaluate_ipc_2223_teardrops",
+            "IPC-6012": "evaluate_ipc_6012_a600"}
 
 
 # =============================================================================

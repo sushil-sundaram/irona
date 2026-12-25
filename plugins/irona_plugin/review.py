@@ -54,16 +54,25 @@ class Dialog(IronaDialog):
                 for p, _ in _PREFIX_SEVERITY:
                     text = text.replace(p, "", 1) if text.startswith(p) else text
                 items.append((sev, "SI/PI", cat["name"], text.strip()))
-        parts = [f"SI/PI {sipi['overall_score']}% ({sipi['letter_grade']})"]
+        for s in sipi["suppressed_findings"]:
+            items.append(("info", "Suppressed", s["rule_id"], f"{s['finding'].lstrip('❌⚠️ ')} — {s['reason']}"))
+        score = "not run" if sipi["overall_score"] is None else f"{sipi['overall_score']}% ({sipi['letter_grade']})"
+        parts = [f"SI/PI {score}"]
+        if sipi["stage"] != "routed":
+            parts.append(f"board is {sipi['stage']}")
 
         if circuit:
             for f in circuit["findings"]:
-                items.append((f["severity"], "Circuit", f"{f['rule_id']} · {f['category']}", f["summary"]))
+                if f["suppressed"]:
+                    items.append(("info", "Suppressed", f["rule_id"], f"{f['summary']} — {f['suppression_reason']}"))
+                else:
+                    items.append((f["severity"], "Circuit", f"{f['rule_id']} · {f['category']}", f["summary"]))
             for fab, label in (("jlcpcb", "JLCPCB"), ("pcbway", "PCBWay")):
                 for c in circuit["dfm_audit"][fab]["checks"]:
                     items.append(("pass" if c["pass"] else "error", "DFM", f"{label} · {c['name']}", f"{c['actual']} (rule {c['limit']})"))
             emc = circuit["emc_score"]
-            parts.append(f"Circuit {circuit['overall_score']} ({circuit['grade']})")
+            if circuit["overall_score"] is not None:
+                parts.append(f"Circuit {circuit['overall_score']} ({circuit['grade']})")
             parts.append(f"EMC {emc}/100" if emc is not None else "EMC unavailable")
             parts.append(f"DFM {circuit['dfm_score']:.0f}%")
             self.report_path = circuit.get("report_path")

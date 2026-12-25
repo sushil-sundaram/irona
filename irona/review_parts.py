@@ -36,21 +36,28 @@ def summary(project_dir: Path) -> Dict[str, Any]:
             "tracks": len(board.tracks), "vias": len(board.vias)}
 
 
-def check(project_dir: Path, name: str) -> Dict[str, Any]:
+def check(project_dir: Path, name: str, stage: str = None) -> Dict[str, Any]:
     pr = Project(project_dir)
     if not pr.pcb:
         raise MissingInput("no .kicad_pcb in the project")
     if name in SIPI:
         from irona.sipi_review import SIPIReviewer
 
+        from irona.sipi_review import RULE_IDS
+        from irona.suppress import Suppressions
+
         reviewer = SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs())
-        return {"check": name, "result": getattr(reviewer, SIPI[name])()}
+        rule_id = next(i for i, method in RULE_IDS.items() if method == SIPI[name])
+        out = reviewer.section(rule_id, stage)
+        _, aside = Suppressions(pr.pcb.parent).split_lines([out])
+        return {"check": name, "result": out, **({"suppressed_findings": aside} if aside else {})}
     from irona.circuit_review import CircuitReviewer
 
     if not pr.sch:
         raise MissingInput(f"the {name} check needs a schematic")
-    full = CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review")
+    full = CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review", stage)
     if name == "dfm":
         return {"check": name, "result": full["dfm_audit"]}
     return {"check": name, "result": {"score": full["emc_score"], "standard": full["emc_standard"],
-                                      "error": full["emc_error"], "summary": full["emc_summary"]}}
+                                      "error": full["emc_error"], "summary": full["emc_summary"]},
+            "stage": full["stage"], "suppressed_findings": [f for f in full["findings"] if f["suppressed"]]}

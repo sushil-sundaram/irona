@@ -74,6 +74,8 @@ class DocumentationGenerator:
         self.output_dir = Path(output_dir) if output_dir else self.project.output_dir / "docs"
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.skipped: List[str] = []
+        self.failed: List[str] = []   # kicad-cli ran and failed
+        self.missing: List[str] = []  # a tool was not there, so an output was not made
         self._cli: Optional[List[str]] = None
         self._cli_checked = False
 
@@ -87,10 +89,14 @@ class DocumentationGenerator:
     def _run_cli(self, args: List[str], what: str) -> bool:
         if not self.kicad_cli:
             self.skipped.append(f"{what}: kicad-cli not found")
+            self.missing.append(f"{what}: kicad-cli not found")
             return False
-        proc = subprocess.run(self.kicad_cli + args, capture_output=True, text=True)
+        from irona.kicad_cli import _cli  # gives a Flatpak KiCad access to these folders
+
+        command = _cli([self.project.dir, self.output_dir])
+        proc = subprocess.run(command + args, capture_output=True, text=True)
         if proc.returncode != 0:
-            self.skipped.append(f"{what}: kicad-cli failed ({proc.stderr.strip().splitlines()[-1:] or proc.returncode})")
+            self.failed.append(f"{what}: kicad-cli failed ({proc.stderr.strip().splitlines()[-1:] or proc.returncode})")
             return False
         return True
 
@@ -186,7 +192,7 @@ class DocumentationGenerator:
 
     # ------------------------------------------------------------------ everything
     def build_all(self) -> Dict[str, Any]:
-        self.skipped = []
+        self.skipped, self.failed, self.missing = [], [], []
         gerbers = self.export_gerbers()
         outputs: Dict[str, Any] = {
             "report": self.write_report_pdf(),
@@ -199,9 +205,12 @@ class DocumentationGenerator:
         }
         extra = kibot.run(self.project.dir, self.output_dir)
         outputs["kibot"] = extra.files
-        outputs["failed"] = [f"KiBot: {extra.failed}"] if extra.failed else []
+        outputs["failed"] = self.failed + ([f"KiBot: {extra.failed}"] if extra.failed else [])
         if extra.skipped:
             self.skipped.append(f"KiBot outputs: {extra.skipped}")
+            if self.project.pcb:
+                self.missing.append(f"KiBot outputs: {extra.skipped}")
+        outputs["missing"] = list(self.missing)
         self.skipped += [f"KiBot: {w}" for w in extra.warnings]
         outputs["index"] = self.write_index_html(outputs)
         outputs["skipped"] = list(self.skipped)

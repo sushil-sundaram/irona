@@ -13,7 +13,8 @@ from typing import Optional, Tuple
 
 from irona.contract import MissingInput, _simcraft_exe
 
-GUI_PORT = int(os.environ.get("SIMCRAFT_PORT", 47800))  # the user's window: never driven by Irona
+_PORT = os.environ.get("SIMCRAFT_PORT", "")
+GUI_PORT = int(_PORT) if _PORT.isdigit() else 47800  # the user's window: never driven by Irona
 
 
 def find_binary():

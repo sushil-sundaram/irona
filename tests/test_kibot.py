@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from irona import kibot
+from irona.cli import main
+from irona.cli import main
 from irona.docs import DocumentationGenerator
 from tests.helpers import ProjectTestCase
 
@@ -62,16 +64,60 @@ class TestRunner(ProjectTestCase):
         got = self.run_with([], fake_run())
         self.assertIn("pull " + kibot.IMAGE, got.skipped)
 
+    def test_a_stopped_docker_is_not_reported_as_a_missing_image(self):
+        def run(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 1, "", "Cannot connect to the Docker daemon. Is it running?")
+
+        got = self.run_with(["docker"], run)
+        self.assertIn("docker is installed but not running", got.skipped)
+        self.assertNotIn("pull", got.skipped)
+
+    def test_check_fails_when_an_output_was_not_made(self):
+        out = self.project_dir / "out"
+        for result, code in ((kibot.Result(), 0), (kibot.Result(skipped="KiBot was not found"), 1)):
+            with mock.patch.object(kibot, "run", lambda *a: result), \
+                    mock.patch.object(DocumentationGenerator, "_run_cli", lambda *a: True), \
+                    mock.patch.object(DocumentationGenerator, "export_gerbers", lambda self: []), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["docs", str(self.project_dir), "--out", str(out), "--check"]), code)
+
+    def test_check_fails_when_kicad_cli_fails(self):
+        with mock.patch.object(kibot, "run", lambda *a: kibot.Result()), \
+                mock.patch("irona.docs.find_kicad_cli", lambda: ["false"]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["docs", str(self.project_dir), "--check"]), 1)
+
+    def test_a_stopped_docker_is_not_reported_as_a_missing_image(self):
+        def run(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 1, "", "Cannot connect to the Docker daemon. Is it running?")
+
+        got = self.run_with(["docker"], run)
+        self.assertIn("docker is installed but not running", got.skipped)
+        self.assertNotIn("pull", got.skipped)
+
+    def test_check_fails_when_an_output_was_not_made(self):
+        out = self.project_dir / "out"
+        for result, code in ((kibot.Result(), 0), (kibot.Result(skipped="KiBot was not found"), 1)):
+            with mock.patch.object(kibot, "run", lambda *a: result), \
+                    mock.patch.object(DocumentationGenerator, "_run_cli", lambda *a: True), \
+                    mock.patch.object(DocumentationGenerator, "export_gerbers", lambda self: []), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["docs", str(self.project_dir), "--out", str(out), "--check"]), code)
+
+    def test_check_fails_when_kicad_cli_fails(self):
+        with mock.patch.object(kibot, "run", lambda *a: kibot.Result()), \
+                mock.patch("irona.docs.find_kicad_cli", lambda: ["false"]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["docs", str(self.project_dir), "--check"]), 1)
+
     def test_missing_image_is_a_skip_and_nothing_else_runs(self):
         calls = []
 
         def run(cmd, **kw):
             calls.append(cmd)
-            return subprocess.CompletedProcess(cmd, 1, "", "no such image")
+            return subprocess.CompletedProcess(cmd, int("info" not in cmd), "", "no such image")
 
         got = self.run_with(["docker"], run)
         self.assertIn("docker pull", got.skipped)
-        self.assertTrue(all("inspect" in c for c in calls))
+        self.assertTrue(all("inspect" in c or "info" in c for c in calls))
 
     def test_a_failure_removes_older_outputs_and_says_why(self):
         self.run_with(["kibot"], fake_run())

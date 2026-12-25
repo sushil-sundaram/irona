@@ -421,7 +421,7 @@ class DesignReportPDF:
             rows.append(["Simulation", "No load currents configured (run the Simulator plugin)", "SKIPPED"])
         if d.get("sipi") is not None:
             r = d["sipi"]
-            rows.append(["SI/PI review", f"{r['overall_score']}% ({r['letter_grade']}), {len(r['critical_findings'])} critical, {len(r['warning_findings'])} warnings",
+            rows.append(["SI/PI review", f"{_sipi_score(r)}, {len(r['critical_findings'])} critical, {len(r['warning_findings'])} warnings",
                          "FAIL" if r["critical_findings"] else ("WARN" if r["warning_findings"] else "PASS")])
         if d.get("circuit") is not None:
             c = d["circuit"]
@@ -495,18 +495,21 @@ class DesignReportPDF:
         r = d.get("sipi")
         if r is None:
             return
-        pdf.add_section_header("SI/PI and IPC review", f"Score {r['overall_score']}% ({r['letter_grade']})")
-        rows = [[c["name"], f"{c['score']}"] for c in r["categories"]]
+        pdf.add_section_header("SI/PI and IPC review", f"Score {_sipi_score(r)}")
+        rows = [[c["name"], "not run" if c["score"] is None else f"{c['score']}"] for c in r["categories"]]
         pdf.add_table(["Category", "Score"], rows, [440, 92])
         findings = [("FAIL", f) for f in r["critical_findings"]] + [("WARN", f) for f in r["warning_findings"]]
         if findings:
             pdf.add_table(["Severity", "Finding"], [[s, f.lstrip("❌⚠️✅ ").strip()] for s, f in findings[: self.MAX_ROWS]], [60, 472])
+        aside = r.get("suppressed_findings")
+        if aside:
+            pdf.add_table(["Suppressed", "Reason"], [[s["finding"].lstrip("❌⚠️ ").strip(), s["reason"]] for s in aside], [372, 160])
 
     def _circuit(self, pdf: "PureVectorPDF", d: Dict[str, Any]) -> None:
         c = d.get("circuit")
         if c is None:
             return
-        pdf.add_section_header("Circuit review", f"Score {c['overall_score']} ({c['grade']})")
+        pdf.add_section_header("Circuit review", "Score not run" if c["overall_score"] is None else f"Score {c['overall_score']} ({c['grade']})")
         fmt = lambda v, u="": "unknown" if v is None else f"{v}{u}"
         rails = c["power_tree"]["rails"]
         if rails:
@@ -517,9 +520,18 @@ class DesignReportPDF:
                           [[r["ref"], r.get("part", ""), fmt(r.get("topology")), fmt(r.get("estimated_vout"), " V")] for r in regs])
         sev_map = {"error": "ERROR", "warning": "WARN", "info": "INFO"}
         rows = [[sev_map.get(f["severity"], f["severity"].upper()), f["rule_id"], f["summary"]]
-                for f in c["findings"] if f["severity"] in ("error", "warning")][: self.MAX_ROWS]
+                for f in c["findings"] if f["severity"] in ("error", "warning") and not f.get("suppressed")][: self.MAX_ROWS]
         if rows:
             pdf.add_table(["Severity", "Rule", "Finding"], rows, [60, 70, 402])
+        aside = [[f["rule_id"], f["summary"], f["suppression_reason"]] for f in c["findings"] if f.get("suppressed")]
+        if aside:
+            pdf.add_table(["Suppressed", "Finding", "Reason"], aside, [70, 302, 160])
+
+
+def _sipi_score(r: Dict[str, Any]) -> str:
+    if r["overall_score"] is None:
+        return "not run"
+    return f"{r['overall_score']}% ({r['letter_grade']})"
 
 
 def group_bom(parts: List[Tuple[str, str, str]]) -> List[List[str]]:

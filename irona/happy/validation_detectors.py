@@ -509,6 +509,9 @@ def _estimate_rail_voltage_for_ic(ctx: AnalysisContext, ref: str) -> float | Non
     return None
 
 
+_TTL_INPUT = re.compile(r'(?:74|54)(?:AHCT|VHCT|HCT|ACT)', re.I)  # Irona
+
+
 def _closest_threshold(voltage: float) -> tuple:
     if voltage is None:
         return None
@@ -616,31 +619,47 @@ def validate_voltage_levels(ctx: AnalysisContext, level_shifters: list[dict] | N
         if skip_en:
             continue
 
-        low_thresh = _closest_threshold(v_min)
-        if low_thresh is None:
-            continue
-
-        abs_max = low_thresh[4]
-        if v_max > abs_max:
-            severity = 'error'
-            desc = (
-                f'Net {net_name} connects ICs in {v_max}V and {v_min}V domains. '
-                f'The {v_max}V output may exceed the {v_min}V input absolute maximum '
-                f'rating of {abs_max}V, risking damage.'
-            )
-        else:
+        # Irona: only a pin that can drive puts the higher voltage on the lower domain. A higher-voltage *input* is
+        # at worst a logic-level question, and none for the TTL-input families (they read 3.3 V as high).
+        kinds = {(p.get('component'), p.get('pin_number')): (p.get('pin_type') or '').lower()
+                 for p in net_info.get('pins', [])}
+        high = [p for p in ic_pins_on_net if p['voltage'] == v_max]
+        if all(kinds.get((p['ref'], p['pin_number'])) == 'input' for p in high):
             high_thresh = _closest_threshold(v_max)
-            voh = high_thresh[1] if high_thresh else v_max * 0.7
-            vih = low_thresh[3]
-            if voh < vih:
-                severity = 'warning'
+            vih = high_thresh[3] if high_thresh else v_max * 0.7
+            names = [' '.join(str(ctx.comp_lookup.get(p['ref'], {}).get(k) or '') for k in ('value', 'mpn', 'lib_id'))
+                     for p in high]
+            if v_min >= vih or all(_TTL_INPUT.search(n) for n in names):
+                continue
+            severity = 'warning'
+            desc = (f'Net {net_name}: a {v_min}V signal drives an input of a {v_max}V part, which needs {vih}V '
+                    f'to read it as high.')
+        else:
+            low_thresh = _closest_threshold(v_min)
+            if low_thresh is None:
+                continue
+
+            abs_max = low_thresh[4]
+            if v_max > abs_max:
+                severity = 'error'
                 desc = (
                     f'Net {net_name} connects ICs in {v_max}V and {v_min}V domains. '
-                    f'The {v_max}V output VOH ({voh}V) may not meet the {v_min}V '
-                    f'input VIH threshold ({vih}V).'
+                    f'The {v_max}V output may exceed the {v_min}V input absolute maximum '
+                    f'rating of {abs_max}V, risking damage.'
                 )
             else:
-                continue
+                high_thresh = _closest_threshold(v_max)
+                voh = high_thresh[1] if high_thresh else v_max * 0.7
+                vih = low_thresh[3]
+                if voh < vih:
+                    severity = 'warning'
+                    desc = (
+                        f'Net {net_name} connects ICs in {v_max}V and {v_min}V domains. '
+                        f'The {v_max}V output VOH ({voh}V) may not meet the {v_min}V '
+                        f'input VIH threshold ({vih}V).'
+                    )
+                else:
+                    continue
 
         refs = sorted(set(p['ref'] for p in ic_pins_on_net))
         findings.append(make_finding(

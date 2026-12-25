@@ -1839,6 +1839,20 @@ def detect_power_regulators(ctx: AnalysisContext, voltage_dividers: list[dict]) 
             if out_rail and not ctx.is_ground(out_rail):
                 reg_info["output_rail"] = out_rail
 
+        # Irona: a regulator never feeds its own input. With the inductor between the input and SW it is a boost, and
+        # its output is behind the diode that leaves SW (none for a synchronous one: then it is left unknown).
+        if vin_pin and reg_info.get("output_rail") == vin_pin[1]:
+            reg_info["output_rail"] = None
+            sw_net_b = sw_pin[1] if sw_pin else None
+            for p in ctx.nets.get(sw_net_b, {}).get("pins", []):
+                comp = ctx.comp_lookup.get(p["component"])
+                if comp and comp["type"] == "diode":
+                    d_n1, d_n2 = ctx.get_two_pin_nets(p["component"])
+                    other = d_n2 if d_n1 == sw_net_b else d_n1
+                    if other and other != vin_pin[1] and not ctx.is_ground(other):
+                        reg_info["output_rail"] = other
+                        break
+
         # KH-087: Trace input rail through ferrite bead
         if not reg_info.get("input_rail") and vin_pin:
             vin_net = vin_pin[1]

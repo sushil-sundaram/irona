@@ -67,6 +67,24 @@ class TestReviewFindings(ProjectTestCase):
         self.assertEqual(settings.load_placement(path, refs + ["R99"]).fixed["R99"], (1.0, 2.0, 22.5))
 
 
+class TestStamp(ProjectTestCase):
+    def test_editing_any_input_after_a_preview_changes_its_stamp(self):
+        for name in ("placement.toml", "routing.toml", "circuit.json"):
+            before = preview.stamp(self.pcb)
+            path = self.project_dir / name
+            path.write_text((path.read_text() if path.exists() else "") + "\n")
+            self.assertNotEqual(preview.stamp(self.pcb), before, name)
+
+
+class TestStamp(ProjectTestCase):
+    def test_editing_any_input_after_a_preview_changes_its_stamp(self):
+        for name in ("placement.toml", "routing.toml", "circuit.json"):
+            before = preview.stamp(self.pcb)
+            path = self.project_dir / name
+            path.write_text((path.read_text() if path.exists() else "") + "\n")
+            self.assertNotEqual(preview.stamp(self.pcb), before, name)
+
+
 class TestKiCadBoard(ProjectTestCase):
     def test_preview_draw_accept_on_a_real_board(self):
         command = kicad()

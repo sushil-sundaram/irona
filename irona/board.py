@@ -361,8 +361,11 @@ class Board:
         return {"fp_ref": fp["ref"], "num": node[1] if len(node) > 1 and isinstance(node[1], str) else "",
                 "type": node[2] if len(node) > 2 and isinstance(node[2], str) else "",
                 "at": centre, "size": (w, h), "angle": pad_angle, "box": bbox(corners),
+                "shape": node[3] if len(node) > 3 and isinstance(node[3], str) else "rect",
+                "rratio": _num(sexpr.child(node, "roundrect_rratio"), 1, 0.0),
                 "layer": copper[0] if len(copper) == 1 else fp["layer"], "copper_layers": copper,
                 "drill": _num(drill_node, 1, 0.0) if drill_node is not None else 0.0,
+                "offset": _xy(sexpr.child(drill_node, "offset")) if drill_node is not None else None,
                 "net_id": net_id, "net_name": net_name,
                 "pin_function": sexpr.value(sexpr.child(node, "pinfunction"), default="")}
 

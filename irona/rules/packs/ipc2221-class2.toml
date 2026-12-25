@@ -4,6 +4,11 @@
 # EMA Design Automation (source); it agrees with other reproductions of revision B. IPC-2221C (2023) renumbers
 # the columns and changes some values (for example 0.075 mm under solder mask at 0-30 V), so check the
 # revision your customer asks for and set `verified = true` once compared with the standard itself.
+#
+# 2026-12-25: compared with a third-party reproduction of IPC-2221C (docs.rs/pcb-toolkit, src/spacing.rs). B1, B3 and
+# every per-volt value above 500 V agree (B2 and B3 differ only as 0.6 / 0.64). There its B4 (solder mask) column is
+# larger than the one below (0.3 mm against 0.13 mm at 31-100 V, 0.8 against 0.4 mm at 101-150 V). This says nothing
+# about whether the revision B values are right.
 
 id = "ipc2221-class2"
 name = "IPC-2221B, class 2"

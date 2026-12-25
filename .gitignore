@@ -7,3 +7,5 @@ shots_tmp/
 # KiCad local editor state
 *.kicad_prl
 *-backups/
+# AI assistants' local skills
+.agents/
