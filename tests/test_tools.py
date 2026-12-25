@@ -11,7 +11,7 @@ from irona import bom, circuit, spice
 from irona.cli import main
 from irona.contract import MissingInput
 from irona.docs import find_kicad_cli
-from tests.helpers import REPO, ProjectTestCase
+from tests.helpers import REPO, drop_symbol_drawings, ProjectTestCase
 
 
 def run_cli(*args):
@@ -338,7 +338,9 @@ class TestSchEditSafety(ProjectTestCase):
 
 
 class TestUnreadableSchematic(ProjectTestCase):
-    sample = "test_proj"  # its sheet has no symbol drawings, so KiCad reads no parts from it
+    def setUp(self):
+        super().setUp()
+        drop_symbol_drawings(self.sch)  # KiCad then reads no pins from it
 
     def test_editing_and_the_bom_say_so_instead_of_guessing(self):
         if not find_kicad_cli():

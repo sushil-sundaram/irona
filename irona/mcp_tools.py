@@ -101,11 +101,13 @@ def _design_review(ws: Workspace, args: Dict[str, Any]):
     out: Dict[str, Any] = {}
     if pr.pcb:
         r = SIPIReviewer(pr.pcb, pr.sch, pr.circuit, pr.load_sim_inputs()).generate_review_report()
-        out["sipi"] = {k: r.get(k) for k in ("overall_score", "letter_grade", "critical_findings", "warning_findings")}
+        out["sipi"] = {k: r.get(k) for k in ("stage", "not_run", "overall_score", "letter_grade", "critical_findings",
+                                             "warning_findings", "suppressed_findings")}
     if pr.sch and pr.pcb:
         c = CircuitReviewer().run_full_analysis(pr.sch, pr.pcb, pr.output_dir / "circuit-review")
         out["circuit"] = {k: c.get(k) for k in ("overall_score", "grade", "power_tree", "subcircuits", "findings",
-                                                "emc_score", "emc_summary", "emc_error", "dfm_score", "dfm_audit")
+                                                "emc_score", "emc_summary", "emc_error", "dfm_score", "dfm_audit", "stage",
+                                                "not_run")
                           if k in c}
     return out
 

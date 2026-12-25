@@ -32,6 +32,46 @@ check(kicad_board.state(board) != kicad_board.file_state(pcb), "an unsaved move 
 pcbnew.SaveBoard(str(pcb), board)
 board = pcbnew.LoadBoard(str(pcb))
 check(kicad_board.state(board) == kicad_board.file_state(pcb), "a saved board matches its file")
+edge = next(d for d in board.GetDrawings() if d.GetLayer() == pcbnew.Edge_Cuts)
+edge.Move(pcbnew.VECTOR2I(pcbnew.FromMM(1), 0))
+check(kicad_board.state(board) != kicad_board.file_state(pcb), "an unsaved outline edit is seen")
+edge.Move(pcbnew.VECTOR2I(pcbnew.FromMM(-1), 0))
+# every kind of outline shape reads the same from the file and from the open board
+for kind, points in (("rect", ((70, 10), (75, 15))), ("circle", ((85, 10), (87, 10))), ("arc", ((90, 10), (92, 12)))):
+    s = pcbnew.PCB_SHAPE(board)
+    s.SetShape({"rect": pcbnew.SHAPE_T_RECT, "circle": pcbnew.SHAPE_T_CIRCLE, "arc": pcbnew.SHAPE_T_ARC}[kind])
+    s.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(points[0][0]), pcbnew.FromMM(points[0][1])))
+    if kind == "arc":
+        s.SetArcGeometry(s.GetStart(), pcbnew.VECTOR2I(pcbnew.FromMM(91.5), pcbnew.FromMM(10.6)),
+                         pcbnew.VECTOR2I(pcbnew.FromMM(points[1][0]), pcbnew.FromMM(points[1][1])))
+    else:
+        s.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(points[1][0]), pcbnew.FromMM(points[1][1])))
+    s.SetLayer(pcbnew.Edge_Cuts)
+    board.Add(s)
+    shapes_file = pcb.with_name("shapes.kicad_pcb")
+    pcbnew.SaveBoard(str(shapes_file), board)
+    check(kicad_board.state(board) == kicad_board.file_state(shapes_file), f"a saved {kind} outline matches its file")
+    board.RemoveNative(s)
+edge = next(d for d in board.GetDrawings() if d.GetLayer() == pcbnew.Edge_Cuts)
+edge.Move(pcbnew.VECTOR2I(pcbnew.FromMM(1), 0))
+check(kicad_board.state(board) != kicad_board.file_state(pcb), "an unsaved outline edit is seen")
+edge.Move(pcbnew.VECTOR2I(pcbnew.FromMM(-1), 0))
+# every kind of outline shape reads the same from the file and from the open board
+for kind, points in (("rect", ((70, 10), (75, 15))), ("circle", ((85, 10), (87, 10))), ("arc", ((90, 10), (92, 12)))):
+    s = pcbnew.PCB_SHAPE(board)
+    s.SetShape({"rect": pcbnew.SHAPE_T_RECT, "circle": pcbnew.SHAPE_T_CIRCLE, "arc": pcbnew.SHAPE_T_ARC}[kind])
+    s.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(points[0][0]), pcbnew.FromMM(points[0][1])))
+    if kind == "arc":
+        s.SetArcGeometry(s.GetStart(), pcbnew.VECTOR2I(pcbnew.FromMM(91.5), pcbnew.FromMM(10.6)),
+                         pcbnew.VECTOR2I(pcbnew.FromMM(points[1][0]), pcbnew.FromMM(points[1][1])))
+    else:
+        s.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(points[1][0]), pcbnew.FromMM(points[1][1])))
+    s.SetLayer(pcbnew.Edge_Cuts)
+    board.Add(s)
+    shapes_file = pcb.with_name("shapes.kicad_pcb")
+    pcbnew.SaveBoard(str(shapes_file), board)
+    check(kicad_board.state(board) == kicad_board.file_state(shapes_file), f"a saved {kind} outline matches its file")
+    board.RemoveNative(s)
 
 saved = pcb.read_bytes(), (project / "placement.toml").read_bytes()
 plan = preview.place(project)

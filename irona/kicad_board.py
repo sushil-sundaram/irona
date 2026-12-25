@@ -27,7 +27,7 @@ def current(board, path):
 
 
 def state(board):
-    """The open board's parts, tracks and vias, comparable with `preview.file_state`."""
+    """The open board's parts, tracks, vias and outline, comparable with `preview.file_state`."""
     parts, copper = [], []
     for fp in board.GetFootprints():
         at = fp.GetPosition()
@@ -40,7 +40,20 @@ def state(board):
         else:
             a, b = t.GetStart(), t.GetEnd()
             copper.append(((_mm(a.x), _mm(a.y)), (_mm(b.x), _mm(b.y))))
-    return sorted(parts), sorted(copper)
+    kinds = {pcbnew.SHAPE_T_SEGMENT: "line", pcbnew.SHAPE_T_RECT: "rect", pcbnew.SHAPE_T_ARC: "arc",
+             pcbnew.SHAPE_T_CIRCLE: "circle", pcbnew.SHAPE_T_POLY: "poly"}
+    outline = []
+    for d in board.GetDrawings():
+        if d.GetLayer() != pcbnew.Edge_Cuts or not hasattr(d, "GetShape") or d.GetShape() not in kinds:
+            continue
+        kind = kinds[d.GetShape()]
+        if kind == "poly":
+            line = d.GetPolyShape().Outline(0)
+            points = [line.CPoint(i) for i in range(line.PointCount())]
+        else:
+            points = [d.GetStart(), d.GetEnd()]
+        outline.append(preview.outline_item(kind, *[(pcbnew.ToMM(p.x), pcbnew.ToMM(p.y)) for p in points]))
+    return sorted(parts), sorted(copper), sorted(outline)
 
 
 def _point(x, y):

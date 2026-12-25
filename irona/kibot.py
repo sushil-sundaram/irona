@@ -51,6 +51,22 @@ def _runner(work: Path, inside: str = ".", name: str = "irona-kibot") -> Optiona
     return None
 
 
+def _stopped() -> Optional[str]:
+    """A container engine that is installed but does not answer, when none does."""
+    down = []
+    for engine in ("docker", "podman"):
+        exe = shutil.which(engine)
+        if not exe:
+            continue
+        try:
+            if subprocess.run([exe, "info"], capture_output=True, timeout=60).returncode == 0:
+                return None
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        down.append(engine)
+    return down[0] if down else None
+
+
 def available() -> bool:
     return _runner(Path(".")) is not None
 
@@ -143,6 +159,10 @@ def _run(pr: Project, dest: Path) -> Result:
         if not _runner(work):
             if Path("/.flatpak-info").exists():  # inside KiCad: a download would not help
                 return Result(skipped="KiBot cannot run inside KiCad's sandbox: run `irona docs` in a terminal")
+            engine = _stopped()
+            if engine:
+                return Result(skipped=f"{engine} is installed but not running (or you may not use it): start it, "
+                                      "then run `irona docs` again")
             return Result(skipped=f"KiBot was not found; to get it run `docker pull {IMAGE}` (about 5 GB)")
         inside = _copy_project(Path(pr.dir).resolve(), work)
         command = _runner(work, inside, name)

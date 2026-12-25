@@ -113,7 +113,9 @@ def tool_versions() -> Dict[str, Optional[str]]:
     out["kicad"] = _first_version(_run(cli + ["version"])) if cli else None
     kibot = shutil.which("kibot")
     out["kibot"] = _first_version(_run([kibot, "--version"])) if kibot else None
-    sc = _simcraft_exe()
+    from irona.sim.simcraft import find_binary
+
+    sc = find_binary()
     out["simcraft"] = _first_version(_run([sc, "--version"])) if sc else None
     ng = shutil.which("ngspice")
     out["ngspice"] = _first_version(_run([ng, "--version"])) if ng else None

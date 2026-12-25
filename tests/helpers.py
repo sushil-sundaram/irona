@@ -12,6 +12,20 @@ SAMPLES = REPO / "projects"
 SOURCE_SUFFIXES = (".kicad_pcb", ".kicad_sch", "circuit.json", "-lib-table")
 
 
+def drop_symbol_drawings(sch: Path) -> None:
+    """Empties a sheet's lib_symbols and removes the project's libraries: its parts then have no known pins."""
+    text = sch.read_text()
+    start = text.index("(lib_symbols")
+    depth = 0
+    for end in range(start, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[end], 0)
+        if not depth:
+            break
+    sch.write_text(text[:start] + "(lib_symbols)" + text[end + 1:])
+    for extra in ("sym-lib-table",):
+        (sch.parent / extra).unlink(missing_ok=True)
+
+
 class ProjectTestCase(unittest.TestCase):
     """Copies a sample project's source files into a temp dir (tests never write into the repo)."""
 

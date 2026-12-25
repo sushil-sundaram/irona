@@ -48,6 +48,8 @@ class CircuitReviewer:
         from project_config import load_config  # vendored kicad-happy
 
         cfg = load_config(str(project_dir))
+        # An entry without a reason sets nothing aside (irona/suppress.py reports it).
+        cfg["suppressions"] = [e for e in cfg.get("suppressions", []) if str(e.get("reason") or "").strip()]
         if rule_set.ipc_class is not None:
             cfg.setdefault("design_intent", {})["ipc_class"] = rule_set.ipc_class
         if rule_set.emission_standard():
@@ -237,11 +239,15 @@ class CircuitReviewer:
         sch_path: Path,
         pcb_path: Path,
         output_dir: Optional[Path] = None,
+        stage: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Schematic + PCB + EMC analysis and a DFM audit; writes JSON and a Markdown summary."""
         out_dir = output_dir or pcb_path.parent / "irona-out" / "circuit-review"
         out_dir.mkdir(parents=True, exist_ok=True)
         from irona import rules
+        from irona import stage as stages
+        from irona.board import Board
+        stage = stage or stages.detect(Board(pcb_path))
         rule_set = rules.load_for_board(pcb_path)
         self.analyzer_config(Path(pcb_path).parent, rule_set)
 
@@ -267,31 +273,57 @@ class CircuitReviewer:
                     "rule_id": f.get("rule_id", "GENERAL"),
                     "summary": f["summary"],
                     "recommendation": f.get("recommendation", ""),
+                    "components": [c.get("ref", "") if isinstance(c, dict) else c for c in f.get("components") or []],
+                    "nets": f.get("nets") or [],
                 })
 
-        emc_score = emc_data.get("summary", {}).get("emc_risk_score")
+        findings = stages.ready(findings, stage)
+        if stage != "routed":
+            for fab in dfm_data.values():
+                fab["checks"] = [c for c in fab["checks"] if c["name"] != "Routing Completion"]
+                fab["score"] = sum(1 for c in fab["checks"] if c["pass"]) / len(fab["checks"]) * 100
+                fab["compatible"] = fab["score"] >= 80
+
+        from irona.suppress import Suppressions
+        suppressions = Suppressions(Path(pcb_path).parent)
+        suppressions.apply(findings)
+        standing = [f for f in findings if not f["suppressed"]]
+
+        # A risk score of copper that is not there yet means nothing.
+        emc_summary = dict(emc_data.get("summary", {}))
+        emc_error = emc_data.get("error")
+        if stage != "routed":
+            emc_summary.pop("emc_risk_score", None)
+            emc_error = "not run yet: needs routing"
+        emc_score = emc_summary.get("emc_risk_score")
         dfm_score = (dfm_data["jlcpcb"]["score"] + dfm_data["pcbway"]["score"]) / 2.0
         # If the EMC analyzer failed, score on DFM alone rather than inventing an EMC number.
         overall = round(dfm_score if emc_score is None else (emc_score + dfm_score) / 2.0, 1)
+        if stage != "routed":
+            overall = None  # an unfinished board is not graded
 
         result = {
             "project_name": pcb_path.stem,
             "overall_score": overall,
-            "grade": "A" if overall >= 90 else "B" if overall >= 80 else "C" if overall >= 70 else "D",
+            "grade": "not run" if overall is None else "A" if overall >= 90 else "B" if overall >= 80 else "C" if overall >= 70 else "D",
             "emc_score": emc_score,
-            "emc_error": emc_data.get("error"),
+            "emc_error": emc_error,
+            "stage": stage,
+            "not_run": stages.not_run(stage),
             "dfm_score": dfm_score,
             "power_tree": self.build_power_tree(sch_data),
             "subcircuits": self.build_subcircuits(sch_data),
             "dfm_audit": dfm_data,
-            "emc_summary": emc_data.get("summary", {}),
+            "emc_summary": emc_summary,
             "emc_standard": emc_data.get("target_standard") or self.emc_standard,
             "ipc_class": rule_set.ipc_class,
             "packs": rule_set.pack_ids,
             "findings_count": {
-                sev: sum(1 for f in findings if f["severity"] == sev) for sev in ("error", "warning", "info")
-            } | {"total": len(findings)},
+                sev: sum(1 for f in standing if f["severity"] == sev) for sev in ("error", "warning", "info")
+            } | {"total": len(standing), "suppressed": len(findings) - len(standing)},
             "findings": findings,
+            "suppressions": suppressions.report(),
+            "suppressions_used": sorted(suppressions.used),
             "report_path": str(report_md_path),
         }
         report_md_path.write_text(self.generate_markdown_report(result), encoding="utf-8")
@@ -307,7 +339,7 @@ class CircuitReviewer:
         lines = [
             f"# Circuit review: {data['project_name']}",
             "",
-            f"Score **{data['overall_score']}** ({data['grade']}) · EMC {emc} · DFM {data['dfm_score']:.0f}%",
+            f"Score **{fmt(data['overall_score'])}** ({data['grade']}) · EMC {emc} · DFM {data['dfm_score']:.0f}%",
             "",
             "## Power rails",
             "",
@@ -323,14 +355,21 @@ class CircuitReviewer:
             )
         lines += ["", "## Subcircuits", ""]
         lines += [f"- **{sc['name']}**: {', '.join(sc['components']) or 'no neighbours detected'}" for sc in data["subcircuits"]] or ["- none detected"]
+        if data.get("not_run"):
+            lines += ["", f"## Not run yet (the board is {data['stage']})", ""]
+            lines += [f"- {n['what']} [{n['check']}]: needs {n['needs']}" for n in data["not_run"]]
         lines += ["", "## DFM", ""]
         for fab, label in (("jlcpcb", "JLCPCB"), ("pcbway", "PCBWay")):
             lines.append(f"### {label} ({data['dfm_audit'][fab]['score']:.0f}%)")
             lines += [f"- {'pass' if c['pass'] else 'FAIL'} · {c['name']}: {c['actual']} (rule {c['limit']})" for c in data["dfm_audit"][fab]["checks"]]
             lines.append("")
         lines += [f"## Findings ({data['findings_count']['total']})", ""]
-        for f in data["findings"]:
+        for f in (f for f in data["findings"] if not f.get("suppressed")):
             lines.append(f"- **{f['severity'].upper()}** [{f['rule_id']}] {f['summary']}")
             if f["recommendation"]:
                 lines.append(f"  - {f['recommendation']}")
+        aside = [f for f in data["findings"] if f.get("suppressed")]
+        if aside:
+            lines += ["", f"## Suppressed ({len(aside)})", ""]
+            lines += [f"- [{f['rule_id']}] {f['summary']}: {f['suppression_reason']}" for f in aside]
         return "\n".join(lines) + "\n"

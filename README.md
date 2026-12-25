@@ -95,7 +95,9 @@ python3 -m irona route install [--orthoroute]
 python3 -m irona route critical PROJECT [--dry-run] [--force] [--out FILE]
 python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dry-run] [--force] [--out FILE]
 python3 -m irona versions
-python3 -m irona review PROJECT [--summary | --check NAME]
+python3 -m irona routable PROJECT
+python3 -m irona facts get MPN [FIELD] | facts check PROJECT
+python3 -m irona review PROJECT [--summary | --check NAME] [--stage unplaced|placed|routed]
 python3 -m irona bom    PROJECT [--fab auto|jlcpcb|pcbway|generic] [--dry-run] [--out FILE]
 python3 -m irona spice  PROJECT [--out FILE]                 # needs ngspice
 python3 -m irona docs   PROJECT [--out DIR] [--check]
@@ -109,6 +111,16 @@ python3 -m irona mcp    [--project PROJECT]
 `drc --kicad` and `erc --kicad` run KiCad's own checks (`kicad-cli`, native or the `org.kicad.KiCad` Flatpak) and report them in the same format; `drc --kicad` also says when the generated rules file is missing or out of date.
 
 `review --summary` says what the board is (size, layers, part counts, ICs, supply nets) in a few lines. `review --check` runs one of `hot-loop`, `return-paths`, `ipc2221`, `ipc2222`, `teardrops`, `ipc6012`, `emc` or `dfm`.
+
+The review reads how far along the board is: `unplaced` (no part inside the outline), `placed`, or `routed` (it has tracks). A check that needs a later stage is listed under `not_run` with what it needs, and is neither a pass nor a finding; the EMC risk score and the overall grades wait for routing. `--stage` overrides what was read.
+
+A review finding you have judged and accept is set aside in `.kicad-happy.json` in the project (or a folder above it), and the reason is required:
+
+```json
+{"suppressions": [{"rule_id": "VM-001", "nets": ["LED_DATA"], "reason": "U3 shifts it"}]}
+```
+
+`components` and `nets` (globs) narrow an entry to the part or net it was judged for. A suppressed finding is still shown, with its reason, and is left out of the error and warning counts; SI/PI and section scores do not change. The SI/PI sections go by `SI-HOTLOOP`, `SI-RETURN`, `IPC-2221`, `IPC-2222`, `IPC-2223` and `IPC-6012`. A full `review` lists under `suppressions` the entries that no longer match anything and those ignored for having no reason.
 
 `bom` writes `irona-out/bom/` in the chosen fab's columns from the schematic, leaving out parts marked "do not populate". Part numbers come from the `LCSC`, `MPN` and `Manufacturer` symbol fields, and parts without one are listed. `spice` solves the dividers, filters, decoupling and similar blocks found in the schematic in ngspice and reports the ones that fail or could not be simulated.
 
@@ -212,7 +224,11 @@ KiBot adds, under `kibot/`: an interactive HTML BOM, top and bottom 3D renders a
 docker pull ghcr.io/inti-cmnb/kicad10_auto_full@sha256:96e75f885b15617c6b38aef11db7856a93f4367cab7a0b6c2b30465557619330
 ```
 
-For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_12v_3v3_top.png`, `renders/buck_12v_3v3_bottom.png` and `3d/buck_12v_3v3.step`. With `--check`, `irona docs` exits 1 when KiBot fails.
+For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_12v_3v3_top.png`, `renders/buck_12v_3v3_bottom.png` and `3d/buck_12v_3v3.step`. With `--check`, `irona docs` exits 1 when `kicad-cli` or KiBot fails, or when either is not there to make its outputs.
+
+### Routability, before routing
+
+`irona routable PROJECT` needs a placed board and no router. It lists each rule area's restrictions as KiCad loads them (KiCad takes a missing `tracks` or `vias` entry as *not allowed*), pads that no track can leave, nets whose pads are cut off from each other on every layer, and straight cuts across the board that more nets must cross than tracks fit, naming the rule area, pad or edge in the way. An error holds even at the narrowest track and clearance the board allows; what only fails at a net class's own width is a warning, as is anything a copper zone might join. Existing tracks are ignored, and vias are taken to go through the whole board. Finding nothing is not a promise that a router will finish.
 
 ### Routing
 
@@ -231,6 +247,31 @@ orthoroute_above = 500
 time_limit_s = 600
 ```
 
+### Datasheet facts
+
+Facts you have taken from datasheets are kept one TOML file per part, in `facts/` in the project (or `$IRONA_FACTS`, or `~/.local/share/irona/facts`). Every entry needs its source file, revision and page, or it is not used.
+
+```toml
+mpn = "DRV5032FB"          # aliases = [...] for orderable part numbers
+source = "drv5032.pdf"     # source and revision may be set once here, or per entry
+revision = "G"
+
+[[pin]]
+number = "1"
+name = "VCC"
+type = "power_in"
+page = 3
+
+[[fact]]
+field = "operate_point"
+max = 4.8                  # min / typ / max
+unit = "mT"
+conditions = "VCC 1.65 to 5.5 V"
+page = 6
+```
+
+`irona facts get MPN [FIELD]` prints what is stored. `irona facts check PROJECT` compares each symbol's pins (from `circuit.json`; the MPN field, else the value) with the stored table. A part with no facts is reported as unknown. Irona downloads nothing and reads no PDF itself, and the review's own analyzers do not use these files yet.
+
 ### Rule packs
 
 Design limits come from rule packs: TOML files in `irona/rules/packs/`, each with its source document, the date it was read, and a reference per value. The defaults are:
@@ -240,6 +281,9 @@ Design limits come from rule packs: TOML files in `irona/rules/packs/`, each wit
 | `pcbpower-india-standard` | fab | PCB Power technical capabilities page (read 2026-12-09) |
 | `ipc2221-class2` | ipc | IPC-2221B Table 6-1 conductor spacing by voltage, from a published reproduction; marked unverified until checked against the standard |
 | `cispr32-class-b` | emissions | CISPR 32 Class B radiated limits (30 MHz–1 GHz), read from `irona/happy/emc_formulas.py` |
+| `jlcpcb-standard` | fab | JLCPCB rigid FR-4 limits, from their capabilities page (use instead of the PCB Power pack) |
+| `ipc2221-class3` | ipc | As the class 2 pack, judged as class 3 (use instead of it) |
+| `cispr32-class-a` | emissions | CISPR 32 Class A radiated limits (use instead of class B) |
 
 A project chooses packs and sets its own facts in `rules/project.toml`:
 
