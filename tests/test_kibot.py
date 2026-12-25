@@ -118,13 +118,15 @@ class TestReviewFindings(TestRunner):
 
     def test_dangling_link_and_read_only_project_still_run(self):
         (self.project_dir / "gone").symlink_to("/nowhere/at/all")
-        os.chmod(self.project_dir, 0o555)
-        self.addCleanup(os.chmod, self.project_dir, 0o755)
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out, True)
-        with mock.patch.object(kibot.shutil, "which", which("kibot")), \
-                mock.patch.object(kibot.subprocess, "run", fake_run()):
-            got = kibot.run(self.project_dir, out)
+        os.chmod(self.project_dir, 0o555)
+        try:  # restored before tearDown removes the folder
+            with mock.patch.object(kibot.shutil, "which", which("kibot")), \
+                    mock.patch.object(kibot.subprocess, "run", fake_run()):
+                got = kibot.run(self.project_dir, out)
+        finally:
+            os.chmod(self.project_dir, 0o755)
         self.assertIsNone(got.failed, got.failed)
 
     def test_a_copy_error_is_a_failure_not_a_crash(self):
