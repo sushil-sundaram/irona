@@ -29,6 +29,24 @@ jobs:
           name: reports
           path: reports/
 
+  kicad:
+    name: KiCad tests
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/inti-cmnb/kicad10_auto_full@sha256:96e75f885b15617c6b38aef11db7856a93f4367cab7a0b6c2b30465557619330
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ngspice
+        run: apt-get update && apt-get install -y --no-install-recommends ngspice
+      - name: Tools the tests would otherwise skip without
+        run: |
+          kicad-cli version
+          ngspice --version
+          python3 -c "import pcbnew"
+      - name: Unit tests with KiCad
+        run: python3 -m unittest discover -s tests -t . -v
+
   docs:
     name: Fabrication outputs
     needs: test

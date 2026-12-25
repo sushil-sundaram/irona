@@ -26,10 +26,13 @@ class TestPluginPackages(ProjectTestCase):
         """Outside KiCad there is no pcbnew: importing must work and register nothing."""
         sys.path.insert(0, str(PLUGIN_DIR))
         try:
-            for name in installer.PLUGINS:
-                mod = importlib.import_module(name)
-                self.assertIsNone(mod.plugin)
-                self.assertTrue(mod.NAME.startswith("Irona"))
+            with mock.patch.dict(sys.modules, {"pcbnew": None}):  # hidden even where KiCad is installed
+                for name in ("irona.kicad_ui", *installer.PLUGINS):
+                    sys.modules.pop(name, None)
+                for name in installer.PLUGINS:
+                    mod = importlib.import_module(name)
+                    self.assertIsNone(mod.plugin)
+                    self.assertTrue(mod.NAME.startswith("Irona"))
         finally:
             sys.path.remove(str(PLUGIN_DIR))
 
