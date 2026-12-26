@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Set
 
 DEFAULTS: Dict[str, Any] = {"critical": [], "min_current_a": 1.0, "temp_rise_c": 10.0, "orthoroute_above": 500,
-                            "time_limit_s": 600}
+                            "time_limit_s": 600, "optimize": False}
 
 
 class SettingsError(Exception):
@@ -26,6 +26,8 @@ def load_settings(project_dir: Path) -> Dict[str, Any]:
     critical = data.get("critical", [])
     if not (isinstance(critical, list) and all(isinstance(n, str) for n in critical)):
         problems.append("critical must be a list of net names")
+    if not isinstance(data.get("optimize", False), bool):
+        problems.append("optimize must be true or false")
     for key in ("min_current_a", "temp_rise_c", "orthoroute_above", "time_limit_s"):
         value = data.get(key, DEFAULTS[key])
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:

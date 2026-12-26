@@ -19,6 +19,7 @@ from irona.route import exchange, select, tools
 Findings = List[Dict[str, Any]]
 CLASHES = ("KICAD_SHORTING_ITEMS", "KICAD_CLEARANCE", "KICAD_TRACKS_CROSSING")
 MAX_PASSES = 20  # Freerouting's own pass limit
+STOP_GRACE_S = 120  # to start Java and to save what it has after its own time limit
 
 
 def nets_in(description: str, known: List[str]) -> List[str]:
@@ -204,19 +205,38 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
     return findings, info
 
 
+def _no_planes(job: Job) -> Findings:
+    if job.layers < 4 or job.zone_nets:
+        return []
+    return [finding("", "NO_PLANES", "suggested",
+                    f"The board has {job.layers} copper layers and no zones, so ground and power are routed as "
+                    f"tracks. Add planes first ([[zone]] in board.toml, or in KiCad); routing is much easier then.")]
+
+
 def _freerouting(job: Job) -> Optional[Findings]:
     """Routes what is left on the scratch board. Returns findings only when it could not."""
     jar, java = tools.freerouting_jar(), tools.java()
     dsn, ses = job.work / "board.dsn", job.work / "board.ses"
     job.edit("dsn", dsn=str(dsn))
+    limit = int(job.cfg["time_limit_s"])
+    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(MAX_PASSES),
+           "--router.automatic_neckdown=false",  # no thinner than the rules
+           f"--router.job_timeout={limit // 3600:02}:{limit % 3600 // 60:02}:{limit % 60:02}"]
+    if not job.cfg["optimize"]:  # it takes minutes to tidy copper and connects nothing more
+        cmd.append("--router.optimizer.enabled=false")
+    late = f"Freerouting did not finish in {limit} s; board unchanged."
     try:
-        proc = subprocess.run([java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
-                               "-mp", str(MAX_PASSES), "--router.automatic_neckdown=false"],  # no thinner than the rules
-                              capture_output=True, text=True,
-                              timeout=job.cfg["time_limit_s"], cwd=job.work)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=limit + STOP_GRACE_S, cwd=job.work)
     except subprocess.TimeoutExpired:
+        return [finding("", "ROUTER_TIMEOUT", "needs_a_look", late)]
+    if "state: TIMED_OUT" in proc.stdout + proc.stderr:
+        if not ses.exists():
+            return [finding("", "ROUTER_TIMEOUT", "needs_a_look", late)]
+        job.edit("routed", ses=str(ses))  # only to say what was left
+        open_nets = job.check()[1]
         return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
-                        f"Freerouting did not finish in {job.cfg['time_limit_s']} s; board unchanged.")]
+                        f"{late[:-1]}, with {len(open_nets)} nets still unrouted. Raise time_limit_s in "
+                        f"routing.toml, or look at those nets.")] + _unrouted(open_nets)
     if not ses.exists():
         raise RuntimeError(f"Freerouting wrote no result (exit {proc.returncode}): "
                            f"{(proc.stdout + proc.stderr)[-600:]}")
@@ -280,7 +300,7 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
         router = "orthoroute" if len(nets) > job.cfg["orthoroute_above"] and job.layers >= 4 else "freerouting"
 
     info: Dict[str, Any] = {"router": router, "nets": len(nets), "written": False}
-    findings: Findings = []
+    findings: Findings = _no_planes(job)
     if router == "orthoroute":
         found, more = _orthoroute(job, nets)
         findings += found
