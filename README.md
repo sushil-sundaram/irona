@@ -246,7 +246,7 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 ### Routing
 
-`route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted.
+`route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted. On 4 or more layers, add ground and power planes first (`[[zone]]` in `board.toml`), and give the project design rules fine enough for its parts.
 
 `route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 21 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
 
@@ -259,6 +259,7 @@ min_current_a = 1.0
 temp_rise_c = 10          # IPC-2221 width for the currents in irona-sim.json
 orthoroute_above = 500
 time_limit_s = 600
+optimize = false          # true: Freerouting also tidies the copper afterwards, which can take minutes
 ```
 
 ### Datasheet facts

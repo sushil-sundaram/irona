@@ -4,6 +4,8 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from irona.contract import MissingInput
 from irona.route import commands, exchange, select, tools
@@ -92,6 +94,50 @@ class TestCustomRules(unittest.TestCase):
         (found,) = commands._rules_broken([], [custom, custom])
         self.assertEqual((found["code"], found["bucket"]), ("CUSTOM_RULES_BROKEN", "your_call"))
         self.assertIn("2 more places", found["message"])
+
+
+class TestFreerouting(Tmp):
+    """The router run itself, with Java stood in for."""
+
+    def run_router(self, output="", open_nets=None, **cfg):
+        job = SimpleNamespace(work=self.dir, cfg={**select.DEFAULTS, **cfg}, edits=[],
+                              check=lambda: ([], open_nets or {}))
+        job.edit = lambda out, **spec: job.edits.append(out)
+        seen = {}
+
+        def fake(cmd, **kw):
+            seen.update(cmd=cmd, timeout=kw["timeout"])
+            (self.dir / "board.ses").write_text("")
+            return SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+        with mock.patch.object(commands.tools, "freerouting_jar", return_value="f.jar"), \
+                mock.patch.object(commands.tools, "java", return_value="java"), \
+                mock.patch.object(commands.subprocess, "run", fake):
+            return commands._freerouting(job), seen, job
+
+    def test_the_optimizer_is_off_unless_asked_for(self):
+        _, seen, _ = self.run_router()
+        self.assertIn("--router.optimizer.enabled=false", seen["cmd"])
+        _, seen, _ = self.run_router(optimize=True)
+        self.assertNotIn("--router.optimizer.enabled=false", seen["cmd"])
+
+    def test_the_router_is_given_the_time_limit_and_stops_itself_first(self):
+        failed, seen, job = self.run_router(time_limit_s=3725)
+        self.assertIsNone(failed)
+        self.assertIn("--router.job_timeout=01:02:05", seen["cmd"])
+        self.assertGreater(seen["timeout"], 3725)
+        self.assertIn("routed", job.edits)
+
+    def test_a_run_that_timed_out_says_what_was_left(self):
+        failed, _, _ = self.run_router("Job 'x' finished with state: TIMED_OUT", {"SDA": [1, 2], "SCL": [3, 4]})
+        self.assertEqual([f["code"] for f in failed], ["ROUTER_TIMEOUT", "UNROUTED", "UNROUTED"])
+        self.assertIn("2 nets", failed[0]["message"])
+
+    def test_four_layers_without_planes_are_pointed_out(self):
+        job = SimpleNamespace(layers=4, zone_nets=set())
+        self.assertEqual([f["code"] for f in commands._no_planes(job)], ["NO_PLANES"])
+        self.assertEqual(commands._no_planes(SimpleNamespace(layers=4, zone_nets={"GND"})), [])
+        self.assertEqual(commands._no_planes(SimpleNamespace(layers=2, zone_nets=set())), [])
 
 
 class TestCommands(Tmp):
