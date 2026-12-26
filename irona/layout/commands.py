@@ -15,6 +15,7 @@ from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import footprints, place, settings
 from irona.schgen.build import project_name
+from irona.rules.kicad_files import netclass_values
 
 ORIGIN = (50.0, 50.0)  # where a new board's top-left corner sits on the sheet
 _SUPPLY = re.compile(r"^\+|GND|VSS|VCC|VDD|VIN|VBUS", re.I)
@@ -139,9 +140,13 @@ def board_init(project_dir: Path, force: bool = False, dry_run: bool = False) ->
         parts.append({**hole, "ref": f"H{i}", "value": "MountingHole", "pads": {}, "board_only": True, "at": [ox + hx, oy + hy]})
 
     out = work / pcb.name
+    pro = project_dir / f"{name}.kicad_pro"
+    default = netclass_values(pro)[0].get("Default", {})
     _run_script({"mode": "init", "out": str(out), "layers": cfg.layers, "thickness": cfg.thickness, "nets": nets,
                  "parts": parts, "outline": [ox, oy, ox + width, oy + height],
                  "zones": [{"net": n, "layers": l} for n, l in cfg.zones],
+                 # no thinner than the project's tracks; KiCad's own 0.25 mm when those are wider
+                 "zone_min_thickness": min(0.25, float(default.get("track_width") or 0.25)),
                  "keepouts": [[k[0] + ox, k[1] + oy, k[2] + ox, k[3] + oy] for k in cfg.keepouts]}, work)
 
     got = {(p["fp_ref"], p["num"]): p["net_name"] for p in Board(out).pads if p["num"]}
@@ -156,7 +161,6 @@ def board_init(project_dir: Path, force: bool = False, dry_run: bool = False) ->
             "written": not dry_run}
     if dry_run:
         return findings, info
-    pro = project_dir / f"{name}.kicad_pro"
     _backup(project_dir, pcb, pro)
     shutil.copy2(out, pcb)
     if not pro.exists() and (work / f"{name}.kicad_pro").exists():

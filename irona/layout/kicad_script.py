@@ -70,6 +70,9 @@ def init(spec):
             zone = area_zone(board, spec["outline"])
             zone.SetLayer(board.GetLayerID(layer))
             zone.SetNet(nets[zone_spec["net"]])
+            # KiCad's 0.5 mm cuts a plane to pieces between fine vias; at 0 the net class clearance applies
+            zone.SetLocalClearance(0)
+            zone.SetMinThickness(mm(spec["zone_min_thickness"]))
             board.Add(zone)
     for rect in spec["keepouts"]:
         zone = area_zone(board, rect)
