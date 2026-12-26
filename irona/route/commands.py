@@ -29,6 +29,16 @@ def nets_in(description: str, known: List[str]) -> List[str]:
     return sorted((n for n in known if f"[{n}]" in description), key=lambda n: description.index(f"[{n}]"))
 
 
+def edge_clearance(pro: Dict[str, Any], dru: str) -> float:
+    """How far copper must stay from the board edge, as KiCad's DRC will judge it. Custom rules replace the
+    project's setting; the routers take one number, so it is the widest of them. They are told neither by the DSN."""
+    custom = [float(v) for v in re.findall(r"\(constraint\s+edge_clearance\s+\(min\s+([\d.]+)mm\)", dru)]
+    if custom:
+        return max(custom)
+    set_to = ((pro.get("board") or {}).get("design_settings") or {}).get("rules", {}).get("min_copper_edge_clearance")
+    return 0.5 if set_to is None else float(set_to)  # KiCad's own default
+
+
 class Job:
     """One project's board, its settings and a scratch copy to work on."""
 
@@ -62,7 +72,10 @@ class Job:
         floor = {"clearance": "min_clearance", "track_width": "min_track_width",
                  "via_diameter": "min_via_diameter", "via_drill": "min_through_hole_diameter"}
         base = {"clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
-        return {k: max(float(default.get(k) or v), float(mins.get(floor[k]) or 0)) for k, v in base.items()}
+        out = {k: max(float(default.get(k) or v), float(mins.get(floor[k]) or 0)) for k, v in base.items()}
+        dru = self.pro.with_suffix(".kicad_dru")
+        out["edge_clearance"] = edge_clearance(pro, dru.read_text(encoding="utf-8") if dru.exists() else "")
+        return out
 
     def _class_width(self, net: str) -> float:
         """The widest track of the net classes this net is assigned to."""
@@ -179,7 +192,7 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
            "--power-nets", *nets, "--power-nets-widths", *[f"{job.width(n):g}" for n in nets],
            "--track-width", f"{r['track_width']:g}", "--clearance", f"{r['clearance']:g}",
            "--via-size", f"{r['via_diameter']:g}", "--via-drill", f"{r['via_drill']:g}",
-           "--escalation", "off", "--board-edge-clearance", f"{r['clearance']:g}", "--no-stub-layer-swap"]
+           "--escalation", "off", "--board-edge-clearance", f"{r['edge_clearance']:g}", "--no-stub-layer-swap"]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=job.cfg["time_limit_s"], cwd=job.work)
     except subprocess.TimeoutExpired:
@@ -246,6 +259,7 @@ def _freerouting(job: Job) -> Optional[Findings]:
     limit = int(job.cfg["time_limit_s"])
     cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(MAX_PASSES),
            "--router.automatic_neckdown=false",  # no thinner than the rules
+           f"--router.copper_to_edge_clearance_um={round(job.rules['edge_clearance'] * 1000)}",
            f"--router.job_timeout={limit // 3600:02}:{limit % 3600 // 60:02}:{limit % 60:02}"]
     if not job.cfg["optimize"]:  # it takes minutes to tidy copper and connects nothing more
         cmd.append("--router.optimizer.enabled=false")
