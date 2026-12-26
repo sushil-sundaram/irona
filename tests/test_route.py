@@ -1,5 +1,6 @@
 import gzip
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -99,10 +100,15 @@ class TestCustomRules(unittest.TestCase):
 class TestFreerouting(Tmp):
     """The router run itself, with Java stood in for."""
 
-    def run_router(self, output="", open_nets=None, **cfg):
+    def run_router(self, output="", open_nets=None, dsn="", **cfg):
         job = SimpleNamespace(work=self.dir, cfg={**select.DEFAULTS, **cfg}, edits=[],
                               check=lambda: ([], open_nets or {}))
-        job.edit = lambda out, **spec: job.edits.append(out)
+        def edit(out, **spec):
+            job.edits.append(out)
+            if "dsn" in spec:
+                Path(spec["dsn"]).write_text(dsn)
+
+        job.edit = edit
         seen = {}
 
         def fake(cmd, **kw):
@@ -132,6 +138,29 @@ class TestFreerouting(Tmp):
         failed, _, _ = self.run_router("Job 'x' finished with state: TIMED_OUT", {"SDA": [1, 2], "SCL": [3, 4]})
         self.assertEqual([f["code"] for f in failed], ["ROUTER_TIMEOUT", "UNROUTED", "UNROUTED"])
         self.assertIn("2 nets", failed[0]["message"])
+
+    def test_no_signals_are_routed_on_a_plane_layer(self):
+        self.run_router(dsn=self.dsn(("GND", "In1.Cu", 100), ("+3V3", '"Power plane"', 100)))
+        kinds = dict(re.findall(r'\(layer ("[^"]*"|\S+)\s*\(type (\w+)\)', (self.dir / "board.dsn").read_text()))
+        self.assertEqual(kinds, {"F.Cu": "signal", "In1.Cu": "power", '"Power plane"': "power", "B.Cu": "signal"})
+
+    def test_outer_pours_and_small_inner_areas_are_still_routed_on(self):
+        text = self.dsn(("GND", "F.Cu", 100), ("GND", "B.Cu", 100), ('"Net-(U1-X)"', "In1.Cu", 20))
+        self.assertEqual(commands.keep_planes(text), text)
+
+    def test_an_inner_layer_split_between_two_planes_is_a_plane(self):
+        text = commands.keep_planes(self.dsn(("GND", "In1.Cu", 40), ("+3V3", "In1.Cu", 40)))
+        self.assertIn("(layer In1.Cu\n      (type power)", text)
+
+    @staticmethod
+    def dsn(*planes):
+        """A cut-down KiCad DSN of a 100 x 100 board; each plane is (net, layer, percent of the board's width)."""
+        layers = "".join(f"    (layer {n}\n      (type signal)\n    )\n"
+                         for n in ("F.Cu", "In1.Cu", '"Power plane"', "B.Cu"))
+        areas = "".join(f"    (plane {net} (polygon {layer} 0  0 0  {w} 0  {w} -100\n            0 -100  0 0))\n"
+                        for net, layer, w in planes)
+        return (f"(pcb x\n  (structure\n{layers}    (boundary\n      (path pcb 0  100 -100  0 -100  0 0  100 0\n"
+                f"            100 -100)\n    )\n{areas}  )\n)\n")
 
     def test_four_layers_without_planes_are_pointed_out(self):
         job = SimpleNamespace(layers=4, zone_nets=set())

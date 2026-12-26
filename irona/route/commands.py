@@ -3,6 +3,7 @@ come back to the project's board."""
 
 import fnmatch
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -213,11 +214,35 @@ def _no_planes(job: Job) -> Findings:
                     f"tracks. Add planes first ([[zone]] in board.toml, or in KiCad); routing is much easier then.")]
 
 
+_NAME = r'("[^"]*"|[^\s()]+)'  # a DSN name, quoted when it has spaces or brackets
+
+
+def keep_planes(dsn: str) -> str:
+    """The DSN with each inner layer that is mostly plane marked `power`, so that no signals are routed across it:
+    KiCad says `signal` for every layer, and tracks and their gaps cut a plane into pieces."""
+    def area(points) -> float:  # of the box around each "x y x y ..." run, added up
+        total = 0.0
+        for run in points:
+            n = [float(v) for v in run.split()]
+            total += (max(n[0::2]) - min(n[0::2])) * (max(n[1::2]) - min(n[1::2]))
+        return total
+
+    edge = re.search(r"\(boundary\s*\(path pcb 0\s+([^()]*)\)", dsn)
+    planes: Dict[str, List[str]] = {}
+    for m in re.finditer(r"\(plane\s+" + _NAME + r"\s+\(polygon\s+" + _NAME + r"\s+\S+\s+([^()]*)\)", dsn):
+        planes.setdefault(m.group(2), []).append(m.group(3))
+    layer = re.compile(r"(\(layer\s+" + _NAME + r"\s*\(type\s+)signal\)")
+    inner = [m.group(2) for m in layer.finditer(dsn)][1:-1]
+    mostly = {n for n in inner if edge and area(planes.get(n, [])) >= area([edge.group(1)]) / 2}
+    return layer.sub(lambda m: m.group(1) + ("power)" if m.group(2) in mostly else "signal)"), dsn)
+
+
 def _freerouting(job: Job) -> Optional[Findings]:
     """Routes what is left on the scratch board. Returns findings only when it could not."""
     jar, java = tools.freerouting_jar(), tools.java()
     dsn, ses = job.work / "board.dsn", job.work / "board.ses"
     job.edit("dsn", dsn=str(dsn))
+    dsn.write_text(keep_planes(dsn.read_text(encoding="utf-8")), encoding="utf-8")
     limit = int(job.cfg["time_limit_s"])
     cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(MAX_PASSES),
            "--router.automatic_neckdown=false",  # no thinner than the rules

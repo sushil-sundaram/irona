@@ -196,6 +196,24 @@ class TestCommands(Tmp):
         self.assertEqual(parity - {"footprint_symbol_field_mismatch"}, set())  # U1's datasheet link only
 
 
+class TestPlaneZones(Tmp):
+    @unittest.skipUnless(find_kicad_cli(), "kicad-cli not found")
+    def test_a_plane_follows_the_project_rules_not_kicads_loose_defaults(self):
+        from irona import sexpr
+        d = self.dir / "buck"
+        shutil.copytree(SAMPLES / "buck_12v_3v3", d, ignore=shutil.ignore_patterns("irona-out", "*.kicad_pcb"))
+        (d / "board.toml").write_text('size = [40, 30]\n[[zone]]\nnet = "GND"\nlayers = ["B.Cu"]\n')
+        pro = d / "buck_12v_3v3.kicad_pro"
+        pro.write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "track_width": 0.15,
+                                                                "clearance": 0.127}]}}))
+        findings, _ = commands.board_init(d, force=True)
+        root = sexpr.parse((d / "buck_12v_3v3.kicad_pcb").read_text())
+        zone, = sexpr.children(root, "zone")
+        # a zone's own clearance is a floor on the net class rule: 0 lets the project's rules decide
+        self.assertEqual(float(sexpr.value(sexpr.child(sexpr.child(zone, "connect_pads"), "clearance"))), 0)
+        self.assertEqual(float(sexpr.value(sexpr.child(zone, "min_thickness"))), 0.15)
+
+
 class TestReviewFindings(Tmp):
     def sample(self, extra=""):
         d = self.dir / "buck_12v_3v3"
