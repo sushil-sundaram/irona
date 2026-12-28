@@ -5,10 +5,13 @@
 # the columns and changes some values (for example 0.075 mm under solder mask at 0-30 V), so check the
 # revision your customer asks for and set `verified = true` once compared with the standard itself.
 #
-# 2026-12-25: compared with a third-party reproduction of IPC-2221C (docs.rs/pcb-toolkit, src/spacing.rs). B1, B3 and
-# every per-volt value above 500 V agree (B2 and B3 differ only as 0.6 / 0.64). There its B4 (solder mask) column is
-# larger than the one below (0.3 mm against 0.13 mm at 31-100 V, 0.8 against 0.4 mm at 101-150 V). This says nothing
-# about whether the revision B values are right.
+# 2026-12-28: all 63 table values and 7 per-volt values match the IPC-2221B table in KiCad 8.0 (pcb_calculator,
+# panel_electrical_spacing_ipc2221.cpp) and at qodexpcb.com/tools/clearance-calculator and
+# groundplanestudio.com/calculators/creepage-clearance. These are reproductions, so `verified` stays false.
+#
+# IPC-2221C, as reproduced by KiCad master and the pcb-toolkit 0.2.1 crate (src/spacing.rs), differs from this table.
+# Under solder mask (its B4) it is larger at every voltage: 0.075 mm against 0.05 mm (0-30 V), 0.3 against 0.13
+# (31-100 V), 0.8 against 0.4 (101-300 V) and 1.6 against 0.8 (301-500 V).
 
 id = "ipc2221-class2"
 name = "IPC-2221B, class 2"
