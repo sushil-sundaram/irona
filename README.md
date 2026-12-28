@@ -248,7 +248,7 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 `route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted. On 4 or more layers, add ground and power planes first (`[[zone]]` in `board.toml`), and give the project design rules fine enough for its parts. Signal tracks are kept off inner layers that are mostly plane. Planes made by `board init` use your project's clearance; in zones you drew yourself, KiCad's 0.5 mm default can cut a plane apart between fine vias, so set the zone clearance to 0 (the net class rule then applies).
 
-`route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 21 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
+`route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 25 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
 
 OrthoRoute is made for very large backplanes; its author advises against ordinary boards. It does not see existing copper (clashing nets are given to Freerouting) and uses blind or buried vias, which not every fab makes.
 
@@ -328,7 +328,7 @@ python3 -m irona docs projects/buck_12v_3v3
 
 Results are first-order engineering estimates intended to catch problems early. They do not replace field-solver or FEM analysis.
 
-- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper.
+- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper. A loaded net without such a track is "not judged" and the result is `INCOMPLETE`, which `--check` does not accept; `irona sim dc` also solves zones.
 - **Thermal** — natural-convection lumped model over the board outline (Edge.Cuts), with a 1.35 hotspot factor.
 - **Impedance** — IPC-2141 surface microstrip formula, assuming 1.5 mm FR-4 and 1 oz copper.
 - **Design review** — switching regulators are found from board connectivity (an IC sharing a net with an inductor); the hot loop is measured to the input capacitor nearest the IC's supply pin. Boards without one skip those checks.

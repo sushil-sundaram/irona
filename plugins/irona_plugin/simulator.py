@@ -137,6 +137,9 @@ class Dialog(IronaDialog):
         rl.clear()
         lim = r["limits"]
         for net, v in r["power_integrity"]["nets"].items():
+            if not v["evaluated"]:
+                rl.add("warning", net, "not judged", f"{v['load_current_A']:g} A, but no power-width track carries it")
+                continue
             ok = v["voltage_drop_mV"] <= lim["max_vdrop_mv"] and v["max_current_density_A_mm2"] <= lim["max_current_density_A_mm2"]
             rl.add("pass" if ok else "fail", net,
                    f"{v['voltage_drop_mV']} mV · {v['max_current_density_A_mm2']} A/mm²",
@@ -149,4 +152,4 @@ class Dialog(IronaDialog):
             rl.add("info", f"Z0 {net}", f"{z} Ω", "surface microstrip, 1.5 mm FR-4")
         rl.fit_last_column()
         msg = "  ".join(r["layout_feedback"])
-        self.set_status(msg, "pass" if r["status"] == "PASS" else "fail")
+        self.set_status(msg, {"PASS": "pass", "INCOMPLETE": "warning"}.get(r["status"], "fail"))

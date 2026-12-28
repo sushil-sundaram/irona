@@ -413,10 +413,12 @@ class DesignReportPDF:
                          self._status(thermal["status"] == "pass")])
         if d.get("sim") is not None:
             s = d["sim"]
-            parts = [] if dc else [f"IR drop {s['power_integrity']['max_voltage_drop_mv']} mV"]
+            missing = [net for net, v in s["power_integrity"]["nets"].items() if not v["evaluated"]]
+            parts = [] if dc else [f"IR drop {s['power_integrity']['max_voltage_drop_mv']} mV"
+                                   + (f" (not judged: {', '.join(missing)})" if missing else "")]
             parts += [] if thermal else [f"hotspot {s['thermal']['max_junction_temp_c']} C"]
             if parts:
-                rows.append(["Simulation", ", ".join(parts), s["status"]])
+                rows.append(["Simulation", ", ".join(parts), _badge(s["status"])])
         elif not (dc or thermal):
             rows.append(["Simulation", "No load currents configured (run the Simulator plugin)", "SKIPPED"])
         if d.get("sipi") is not None:
@@ -478,7 +480,8 @@ class DesignReportPDF:
         dc = None if drop_table else dc
         estimated = [name for name, have in (("DC IR drop and current density", dc), ("lumped thermal", thermal)) if not have]
         pdf.add_section_header("Estimate", "Closed-form " + " and ".join(estimated) + " estimate")
-        rows = [[net, f"{v['load_current_A']:g}", f"{v['trace_resistance_mOhm']}", f"{v['voltage_drop_mV']}", f"{v['max_current_density_A_mm2']}"]
+        rows = [[net, f"{v['load_current_A']:g}"] + ["not judged" if v[k] is None else f"{v[k]}" for k in
+                                                    ("trace_resistance_mOhm", "voltage_drop_mV", "max_current_density_A_mm2")]
                 for net, v in net_rows.items() if not (drop_table and net in covered)]
         if not dc:
             pdf.add_table(["Net", "Current (A)", "R (mOhm)", "Drop (mV)", "J (A/mm2)"], rows)
@@ -487,9 +490,9 @@ class DesignReportPDF:
             pdf.add_table(["Ambient (C)", "Hotspot (C)", "Rise (C)", "Power (W)", "Theta (C/W)"],
                           [[f"{t['ambient_temp_c']}", f"{t['max_junction_temp_c']}", f"{t['delta_temp_c']}", f"{t['total_power_dissipation_w']}", f"{t['theta_ja_c_per_w']}"]])
         for msg in s["layout_feedback"]:
-            topic_done = thermal if msg.startswith("Hotspot") else (dc and msg.startswith(("IR drop", "Current density")))
+            topic_done = thermal if msg.startswith("Hotspot") else (dc and msg.startswith(("IR drop", "Current density", "Not judged")))
             if not topic_done and not (msg.startswith("All checked") and (dc or thermal)):
-                pdf.add_callout(msg, label=s["status"], status=s["status"])
+                pdf.add_callout(msg, label=_badge(s["status"]), status=_badge(s["status"]))
 
     def _sipi(self, pdf: "PureVectorPDF", d: Dict[str, Any]) -> None:
         r = d.get("sipi")
@@ -526,6 +529,11 @@ class DesignReportPDF:
         aside = [[f["rule_id"], f["summary"], f["suppression_reason"]] for f in c["findings"] if f.get("suppressed")]
         if aside:
             pdf.add_table(["Suppressed", "Finding", "Reason"], aside, [70, 302, 160])
+
+
+def _badge(status: str) -> str:
+    """The simulator's INCOMPLETE is shown as a warning."""
+    return "WARN" if status == "INCOMPLETE" else status
 
 
 def _sipi_score(r: Dict[str, Any]) -> str:

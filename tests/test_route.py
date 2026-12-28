@@ -228,7 +228,8 @@ class TestCommands(Tmp):
         critical = Board(pcb).tracks
         self.assertEqual({t["net_name"] for t in critical}, {"SW_NODE", "VIN", "VOUT_3V3"})
         self.assertGreaterEqual(max(t["width"] for t in critical if t["net_name"] == "SW_NODE"), 0.75)
-        self.assertEqual(pcb.read_text().count("(locked yes)"), pcb.read_text().count("(segment"))
+        text = pcb.read_text()
+        self.assertEqual(text.count("(locked yes)"), len(re.findall(r"\((?:segment|via)\s", text)))
 
         findings, data = commands.route_auto(d)
         self.assertEqual(data["router"], "freerouting")

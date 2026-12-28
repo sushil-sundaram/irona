@@ -41,6 +41,15 @@ def _pad_polygon(pad: Dict[str, Any]) -> List[Point]:
     return [transform((sx * w / 2, sy * h / 2), pad["at"], pad["angle"]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
+def _pad_outline(pad: Dict[str, Any]) -> Tuple[List[Point], float]:
+    """(polygon, r): the pad's copper is everything within r of the polygon. Round, oval and rounded pads get their
+    true outline; any other shape counts as its full rectangle."""
+    w, h = pad["size"]
+    ratio = {"circle": 0.5, "oval": 0.5, "roundrect": min(pad["rratio"], 0.5)}.get(pad["shape"], 0.0)
+    r = ratio * min(w, h)
+    return _pad_polygon({**pad, "size": (w - 2 * r, h - 2 * r)}), r
+
+
 def _segment_polygon_distance(a: Point, b: Point, poly: Sequence[Point]) -> float:
     if point_in_polygon(a, poly) or point_in_polygon(b, poly):
         return 0.0
@@ -223,7 +232,7 @@ class DRCEngine:
                                           t1["start"], f"{t1['net_name']}/{t2['net_name']}"))
 
         pad_grid = Grid(max(1.0, reach * 10))
-        polys = [_pad_polygon(p) for p in self.pads]
+        outlines = [_pad_outline(p) for p in self.pads]
         for k, p in enumerate(self.pads):
             pad_grid.add(k, p["box"])
         for t in self.tracks:
@@ -232,7 +241,8 @@ class DRCEngine:
                 if t["layer"] not in p["copper_layers"] or t["net_id"] == p["net_id"]:
                     continue
                 clr = self.clearance(t["net_name"], p["net_name"], self._outer(t["layer"]))
-                gap = _segment_polygon_distance(t["start"], t["end"], polys[k]) - t["width"] / 2
+                poly, r = outlines[k]
+                gap = _segment_polygon_distance(t["start"], t["end"], poly) - r - t["width"] / 2
                 if gap < clr - EPS:
                     out.append(_violation("TRACK_TO_PAD_CLEARANCE",
                                           f"Clearance between track '{t['net_name']}' and pad {p['fp_ref']}.{p['num']} '{p['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
@@ -249,7 +259,7 @@ class DRCEngine:
                 if not common:
                     continue
                 clr = self.clearance(p["net_name"], q["net_name"], any(self._outer(layer) for layer in common))
-                gap = _polygon_distance(polys[k], polys[m])
+                gap = _polygon_distance(outlines[k][0], outlines[m][0]) - outlines[k][1] - outlines[m][1]
                 if gap < clr - EPS:
                     out.append(_violation("PAD_TO_PAD_CLEARANCE",
                                           f"Clearance between pad {p['fp_ref']}.{p['num']} '{p['net_name']}' and pad {q['fp_ref']}.{q['num']} '{q['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
@@ -307,7 +317,8 @@ class DRCEngine:
             clr = self.min_edge_clearance["outer" if any(self._outer(x) for x in p["copper_layers"]) else "inner"]
             if clr is None:
                 continue
-            gap = min(_segment_polygon_distance(a, b, _pad_polygon(p)) for a, b in edges)
+            poly, r = _pad_outline(p)
+            gap = min(_segment_polygon_distance(a, b, poly) for a, b in edges) - r
             if gap < clr - EPS:
                 out.append(_violation("BOARD_EDGE_CLEARANCE",
                                       f"Pad {p['fp_ref']}.{p['num']} is {gap:.2f}mm from the board edge (Min: {clr:.2f}mm).",

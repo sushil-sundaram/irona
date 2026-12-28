@@ -221,10 +221,11 @@ class SIPIReviewer:
 
         # 2. Conductor Current Carrying Capacity (IPC-2152)
         pi = (self.physics_report or {}).get("power_integrity", {})
+        not_judged = [net for net, v in pi.get("nets", {}).items() if not v["evaluated"]]
         max_j = pi.get("max_current_density_A_mm2", 0.0)
         max_vdrop = pi.get("max_voltage_drop_mv", 0.0)
-        judged, source = self.physics_report is not None, ""
-        estimate = pi.get("nets", {})
+        estimate = {net: v for net, v in pi.get("nets", {}).items() if v["evaluated"]}
+        judged, source = bool(estimate), ""
         drop_high = {net: v["voltage_drop_mV"] > 50.0 for net, v in estimate.items()}
 
         # SimCraft's solution of the same board replaces the closed-form estimate. Current density is the value
@@ -246,6 +247,11 @@ class SIPIReviewer:
             for x in loads:
                 drop_high[x["net"]] = drop_high.get(x["net"], False) or x["voltage_drop_mv"] > x["max_drop_mv"]
             judged, source = True, " (SimCraft)"
+            not_judged = [net for net in not_judged if not any(
+                x["net"] == net and x["current_a"] >= pi["nets"][net]["load_current_A"] * 0.999 for x in loads)]
+        if not_judged:
+            findings.append(f"ℹ️ IR drop and current density are not judged for {', '.join(not_judged)}: no track of "
+                            f"power width carries the current (`irona sim dc` also solves zones).")
         if no_figure:
             findings.append(f"Current density is not judged for {', '.join(no_figure)}: the current runs in zones or "
                             f"pads (see `irona sim dc` for the peak).")
@@ -466,9 +472,13 @@ def _prefix(ref: str) -> str:
     return "".join(ch for ch in ref if ch.isalpha()).upper()
 
 
+_SWITCH_PIN = re.compile(r"(SW|LX|PH|PHASE)\d?", re.I)
+
+
 def find_switching_regulators(board) -> List[Dict[str, Any]]:
     """
-    ICs (U*/IC*) that share a net with an inductor (L*): that net is the switch node. The input net is the IC net
+    ICs (U*/IC*) that share a switch node with an inductor (L*): a net on a pin called SW, LX or PH, else one without a
+    capacitor to ground. A net with one is a supply, and the other chips on it are only its loads. The input net is the IC net
     (not the switch node, not ground) with the most capacitors to ground; the input capacitor is the one whose
     pad is nearest the IC's pad on that net. The feedback net is a net named FB or on a pin whose function is FB.
     """
@@ -479,6 +489,8 @@ def find_switching_regulators(board) -> List[Dict[str, Any]]:
     caps_to_ground = {ref: nets for ref, nets in nets_of.items()
                       if _prefix(ref) == "C" and any(_is_ground(n) for n in nets)}
 
+    supplies = set().union(*caps_to_ground.values())
+
     found = []
     for ic, ic_pads in sorted(pads_by_ref.items()):
         if _prefix(ic) not in ("U", "IC"):
@@ -486,7 +498,10 @@ def find_switching_regulators(board) -> List[Dict[str, Any]]:
         for ind, ind_nets in sorted(nets_of.items()):
             if _prefix(ind) not in ("L",):
                 continue
-            shared = sorted(n for n in ind_nets & nets_of[ic] if not _is_ground(n))
+            switch_pins = {p["net_name"] for p in ic_pads if _SWITCH_PIN.fullmatch(p.get("pin_function", ""))}
+            shared = sorted((n for n in ind_nets & nets_of[ic]
+                             if not _is_ground(n) and (n in switch_pins or n not in supplies)),
+                            key=lambda n: (n not in switch_pins, n))
             if not shared:
                 continue
             sw_net = shared[0]

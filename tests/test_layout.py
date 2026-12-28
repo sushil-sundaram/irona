@@ -117,6 +117,15 @@ class TestPlace(unittest.TestCase):
         again = self.run_place(edge={"J1": "left"}, keepouts=[(20, 0, 30, 5)])
         self.assertEqual(r.positions, again.positions)
 
+    def test_the_inductor_stays_with_its_regulator_not_the_largest_chip(self):
+        nets = {str(i): "VOUT" if i < 5 else "GND" if i < 9 else f"IO{i}" for i in range(1, 33)}
+        big = place.Item("U2", (-5, -5, 5, 5), {n: (-4 + int(n) % 16 / 2, -4 if int(n) < 17 else 4) for n in nets}, nets)
+        for hot in ([], ["C1", "L1"]):
+            r = place.place(parts() + [big], (0, 0, 40, 30), SUPPLIES | {"VOUT"}, settings.Placement(hot_loop=hot))
+            self.assertEqual(r.unplaced, [])
+            self.assertIn("U1", r.reasons["L1"])
+            self.assertIn("SW", r.reasons["L1"])
+
     def test_fixed_is_honoured(self):
         r = self.run_place(fixed={"U1": (8.0, 9.0, 90)})
         self.assertEqual(r.positions["U1"], (8.0, 9.0, 90))

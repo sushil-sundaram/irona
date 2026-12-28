@@ -48,7 +48,7 @@ def freerouting_jar() -> Path:
 def java() -> str:
     found = shutil.which("java")
     if not found:
-        raise MissingInput("java not found: install a Java runtime (21 or newer) to run Freerouting")
+        raise MissingInput("java not found: install a Java runtime (25 or newer) to run Freerouting")
     return found
 
 
