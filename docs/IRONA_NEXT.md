@@ -7,10 +7,13 @@
 
 ## Status
 
+*Checked against the code on 2026-12-28. §2–§11 began as the plan; where the build differs, the text now says so.
+The spike results in §12 are left as written on 2026-12-09.*
+
 | Section | State |
 |---|---|
 | §1 fixes | **Done** (redone 2026-12-09; the saved patch was no longer in the trash). See notes under §1. |
-| §2.1 command contract | **Done** for `drc`, `erc` (Irona engines) and `irona versions` (`irona/contract.py`). `check` keeps its old JSON report and `--check` exit 1 for CI. Result files list the packs used. |
+| §2.1 command contract | **Done** (`irona/contract.py`): `drc`, `erc` and the other engine commands use it. `check` keeps its old JSON report and `--check` exit 1 for CI. Result files list the packs used. |
 | §2.2 `rules build` / `rules check`, `drc --kicad`, `erc --kicad` | **Done** (2026-12-09). `irona/rules/`, `irona/kicad_cli.py`. |
 | §2.3 Assistant removal | **Done**. |
 | §3 rule packs | **Done** (2026-12-09), in TOML rather than YAML (KiCad's Python has `tomllib` but no PyYAML). See notes under §3. |
@@ -59,8 +62,8 @@ Still untracked: `.agents/` (skills and MCP config). Its `skills/emc/scripts/emc
 
 ## 2. What Irona should become
 
-A set of `irona` commands, one per engine, that read and write KiCad project files and can be run by hand, by a
-pipeline, or by an MCP client. The KiCad plugins become thin front ends over the same commands.
+(Built. Kept as the statement of intent.) A set of `irona` commands, one per engine, that read and write KiCad project files and can be run by hand, by a
+pipeline, or by an MCP client. The KiCad plugin is a thin front end over the same code.
 
 ### 2.1 Command contract (every engine)
 
@@ -72,29 +75,30 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
     **10** a required tool or input is missing (for example ngspice not installed).
 *   `--out FILE` writes a result file:
     `{"schema": 1, "command", "irona", "versions": {tool: version|null}, "packs": ["id@version"],
-    "input_digest", "status": "pass"|"fail"|"skipped", "counts": {"error", "warning"}, "data": {…}}`.
+    "input_digest", "status": "pass"|"fail"|"skipped", "counts": {"error", "warning"}, "findings": […],
+    "data": {…}}`.
 *   Scratch files (DSN, SES, solver work files) go under `$TMPDIR`, never in the project folder.
-*   `irona versions` prints the versions of KiCad, Freerouting, KiBot, SimCraft, ngspice and Irona.
+*   `irona versions` prints the versions of KiCad, Freerouting, KiBot, SimCraft, ngspice, Java and Irona.
 
-### 2.2 Commands to build
+### 2.2 Commands (all built)
 
 | Command | Does | Source / notes |
 |---|---|---|
 | `rules build` / `rules check` | Merge rule packs, write `.kicad_dru` and net classes in `.kicad_pro`; check the board against the merged pack | §3 |
 | `erc` (`--kicad` to wrap `kicad-cli sch erc`) | Irona ERC plus KiCad ERC in the contract format | existing `erc.py` |
-| `drc` | Wraps `kicad-cli pcb drc` against the generated rules; Irona DRC counts unrouted items the way KiCad does | today they report 148 vs 499 |
+| `drc` (`--kicad` to wrap `kicad-cli pcb drc`) | Irona DRC, or KiCad's DRC against the generated rules | existing `drc.py`; Irona counts unconnected items per net as copper islands minus one |
 | `sch build` / `sch edit` | Generate schematic sheets from a circuit model; after handoff, only sync. Small text edits (set value, set footprint, add part, connect pin to label) that keep KiCad's format | §4 |
 | `spice` | Builds the input `irona/happy/simulate_subcircuits.py` expects from `circuit.json`, runs ngspice, exit 10 if ngspice is missing | new `irona/spice.py` |
-| `board init` | New board from `circuit.json` + `board.yaml`: outline, layers, stackup, footprints, mounting holes, keep-outs, zones | §5 |
-| `place` | Places footprints from `placement.yaml` | §5 |
-| `route critical` / `route auto` | Irona routes switching-node, current-sense and high-current nets; Freerouting routes the rest | §6 |
+| `board init` | New board from `circuit.json` + `board.toml`: outline, layers, stackup, footprints, mounting holes, keep-outs, zones | §5 |
+| `place` | Places footprints from `placement.toml` | §5 |
+| `route critical` / `route auto` | KiCadRoutingTools routes hot-loop, high-current and listed nets; Freerouting routes the rest (OrthoRoute first on large boards) | §6 |
 | `sim thermal [--quick]` / `sim dc` / `sim emi` | SimCraft runs; `--quick` is today's lumped estimate | §7 |
 | `review [--summary] [--check NAME]` | Design review (advisory); `--summary` gives a short board summary for an agent | existing `circuit_review.py`, `sipi_review.py` |
 | `bom` | BOM for the selected fab | from the board's `tools/bom.py` |
-| `docs` | KiBot with the KDT_Hierarchical_KiBot configuration, plus Irona's report and design notes | §8 |
+| `docs` | Irona's report, design notes and `kicad-cli` exports, plus KiBot with `irona/kibot.yaml` | §8 |
 | `mcp` | Keep unchanged | |
 
-### 2.3 Remove the Irona Assistant (keep the MCP server)
+### 2.3 Remove the Irona Assistant, keep the MCP server (done)
 
 1.  Move `TOOLS`, `Workspace`, `call`, `ToolError`, `to_json` from `irona/assistant_tools.py` to a new
     `irona/mcp_tools.py`; point `irona/mcp_server.py` at it.
@@ -128,8 +132,9 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 *   `ipc2221-class2`: the IPC-2221A PDF link was dead; the table comes from a published reproduction of IPC-2221B
     Table 6-1, and the pack says `verified = false` (`rules check` reports it) until checked against a copy of
     the standard. IPC-2221C changes some values (for example 0.075 mm under solder mask).
-*   `cispr32-class-b` holds only the standard's key; limits are read from `emc_formulas.STANDARDS`, so they cover
-    radiated emissions 30 MHz–1 GHz at 10 m (scaled 20·log10 for other distances), not conducted emissions.
+*   `cispr32-class-b` holds only the standard's key; limits are read from `emc_formulas.py`: radiated 30 MHz–1 GHz
+    at 10 m (scaled 20·log10 for other distances), 1–6 GHz at 3 m, and AC mains conducted 150 kHz–30 MHz. No check
+    simulates conducted emissions yet.
 *   The generated `.kicad_dru` was checked with kicad-cli 10.0.8: with `VIN = 600` it reported the same clearance
     violations as Irona's DRC, citing the `irona: 600 V on VIN, outer` rule. Irona also flags a VIN track
     stub inside a VIN pad that KiCad does not report separately (KiCad reports the pad pair).
@@ -157,10 +162,10 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 *   Generator: the motion-controller project had a working one (`gen_sch.py`, `schroute.py`, `kilib.py`, `sexp.py`,
     `symgen.py`, `fpgen.py`, `project.py`, model in `circuit.py`, calculations in `notes.py`; placement in
     `board.py`). That project was moved to the system trash on 2026-12-09 (`motion-controller`) and is no longer
-    there, so the generator is written from scratch.
+    there, so the generator was written from scratch.
 *   **Decided (2026-12-09): the circuit model is TOML data with a schema** (`circuit.toml`, read with `tomllib`),
     not YAML and not a Python module. Calculations are stored as numbers plus notes text, and Irona never runs
-    user code. The schema and the generator are the next work in §4.
+    user code.
 *   **Generator built (2026-12-24).** `irona/schgen/`, `irona sch build PROJECT`; design in
     `docs/superpowers/specs/2026-12-24-schematic-generator-design.md`. `sch edit` and `sch sync` (`irona/schedit.py`, 2026-12-25)
     change an approved schematic in place; wired pins are left for KiCad. The `buck_12v_3v3` sample is generated from its `circuit.toml`; `test_proj` is
@@ -171,60 +176,58 @@ pipeline, or by an MCP client. The KiCad plugins become thin front ends over the
 
 ## 5. Board creation and placement
 
-*   `board init`: outline, layers and stackup, design settings, footprints from `circuit.json`, mounting holes,
-    keep-outs, zones and fill, from `board.yaml`.
+*   `board init`: outline, layers, thickness, footprints from `circuit.json`, mounting holes, keep-outs, zones and
+    rule files, from `board.toml`.
 *   `place`: fixed parts, then edge connectors, then parts with power loops each followed at once by its
     decoupling and output parts (placed next to the pads on the shared net, on the same side), then the rest by
-    group and courtyard area, searching a grid inside growing rings. Per-part settings in `placement.yaml`:
-    `fixed`, `edge`, `anchors: {ref: [anchor_ref, net]}`, `hot_loop`, `halo_mm`, `groups`, `group_order`,
-    `keepouts`. Writes positions only; reports each part's position, reason and anchor distance.
-*   Both need SWIG `pcbnew`: run inside the KiCad Flatpak
-    (`flatpak run --command=python3 --filesystem=<project> org.kicad.KiCad -m irona …`).
+    group and courtyard area, searching a grid inside growing rings. Per-part settings in `placement.toml`:
+    `fixed`, `edge`, `anchors = {ref = [anchor_ref, net]}`, `hot_loop`, `halo_mm`, `groups`, `group_order`, and the
+    `[accepted]` table the plugin writes. Keep-outs are in `board.toml`. Writes positions only; reports the reason
+    for each position.
+*   Both need SWIG `pcbnew`: `irona` runs on the host and calls KiCad's Python itself (native `python3` with
+    `pcbnew`, else the KiCad Flatpak).
 *   Reference result on the motion-controller: regulator hot loops 2–8 mm, courtyard DRC 0.
 
 ## 6. Routing
 
-*   `route critical`: single nets only, width from the net class, 0.1 mm grid, top and bottom, vias only at pads;
-    tracks locked. Differential pairs and length-matched nets go to Freerouting with net-class rules.
-*   `route auto`: DSN export, headless Freerouting with a time limit, SES import, zone refill, DRC. Freerouting JAR
-    and JRE pinned with SHA-256 in `irona/route/versions.toml`; `route --install` downloads once.
-*   Crowded regions written to the result file so placement can be changed by hand or by intent.
-*   **Spike first:** the Freerouting round trip on a real 4-layer board (time, leftover violations, kept pre-routes).
+*   `route critical`: KiCadRoutingTools on the hot-loop parts' nets, nets with at least `min_current_a` and listed
+    nets (never zone nets), on F.Cu and B.Cu, each at the widest of the track rule, the net class and the IPC-2221
+    width for its current; tracks locked.
+*   `route auto`: DSN export, headless Freerouting with a time limit, SES import, zone refill, KiCad DRC. The routers
+    are pinned with SHA-256 in `irona/route/versions.toml`; `route install` downloads once. Java is the system's
+    (21 or newer).
+*   Unrouted nets are reported with a position, so placement can be changed by hand.
 
 ## 7. Simulation through SimCraft
 
-*   **Done:** `sim dc` and `sim thermal` (design: `superpowers/specs/2026-12-24-sim-design.md`). The ±10 % condition
-    below was dropped, and `sim emi` is still to do.
-*   Irona does not solve fields. `sim thermal` and `sim dc` use SimCraft's existing `import_kicad` and `pcb_dc`
-    through `pysimcraft.connect()` (exit 10 with "start SimCraft once" if `~/.config/simcraft/token` is missing).
-*   `sim emi` needs SimCraft work: board import into FDTD, ground-plane setup, broadband source and emissions
-    spectrum, a limit line passed in, and a headless `emi` bridge tool. Size it with a spike: excite two switch
-    nodes and one motor bridge, compare the field at 3 m and 10 m with CISPR 32 class B, in ≤ 60 min with a cell
-    ≤ 0.5 mm. Cache EMI results by board digest, SimCraft version and pack.
-*   Before removing the lumped estimate: SimCraft's board temperature must be within ±10 % of Irona's for the same
-    inputs at three ambients. Then `sipi_review.py` and `report_pdf.py` read SimCraft results when present and the
-    quick estimate otherwise.
-*   Part powers and maximum temperatures need a home (today `irona-sim.json`).
+*   **Done:** `sim dc` and `sim thermal` (design: `superpowers/specs/2026-12-24-sim-design.md`), and `sim emi`
+    (`irona/sim/emi.py`).
+*   Irona does not solve fields. It starts its own windowless SimCraft through `pysimcraft` (exit 10 with what to do
+    if the program, module or token is missing).
+*   `sim emi` judges one stated switching node at a time, 30 MHz–1 GHz at 10 m, against the emissions pack. It needs
+    a SimCraft with board copper in its field solver (P4.8a). Results are written with a digest of the board and
+    `sim.toml`; the review and report do not read them.
+*   The ±10 % condition for dropping the lumped estimate was abandoned; it stays as `sim thermal --quick`.
+    `report_pdf.py` uses SimCraft DC and thermal results when present, `sipi_review.py` the DC result.
+*   Part powers and maximum temperatures are in `sim.toml`.
 
 ## 8. Documentation
 
 *   **Done differently** (design: `superpowers/specs/2026-12-24-docs-design.md`): one small configuration,
     `irona/kibot.yaml`, run by `irona docs`. The KDT templates were not taken.
-*   `irona docs` runs KiBot (Docker image, pinned digest) with the KDT_Hierarchical_KiBot configuration copied into
-    `irona/docs_kdt/` with its licence. Remove the courtyard-error filter from `config/kibot.yaml`. Record the
-    output file list from the first good run. Design notes come from `circuit.json` notes and result files.
+*   KiBot (a `kibot` on `PATH`, else Docker or Podman with the pinned image) makes the interactive HTML BOM, top and
+    bottom renders and a STEP model. Design notes come from `circuit.json` notes and SimCraft results.
 
 ## 9. KiCad plugin
 
 *   **Built** (design: `superpowers/specs/2026-12-25-plugin-design.md`): `plugins/irona_plugin/`, with Accept
     applying to the open board. The folder is not `plugins/irona/`, which would hide the `irona` package.
-*   One `plugins/irona/` replaces the five folders: Run checks, Show findings, Place (preview), Route critical nets
-    (preview). Preview runs on a copy of the saved board and draws on `User.9`.
+*   One `plugins/irona_plugin/` replaces the separate plugin folders, with tabs Checks, Place, Route critical,
+    Simulator, Review and Docs. Preview is worked out from the saved files and drawn on the open board's `User.9`.
 *   **Decided (2026-12-25): Accept is in**, applying to the open board; an accepted placement is kept in
     `placement.toml`'s `[accepted]` table (the design file above).
-*   Whether the IPC API (`kipy`) works inside the Flatpak decides IPC vs SWIG; spike it (move a footprint, add a
-    track, save, clean diff, and report unsaved changes).
-*   `install_kicad_plugins.py`: `PLUGINS = ["irona"]`, old folders to `LEGACY_DIRS`; update `tests/test_plugins.py`.
+*   The plugin uses SWIG `pcbnew`; the IPC API (`kipy`) was only partly tested (§12).
+*   `install_kicad_plugins.py`: `PLUGINS = ["irona_plugin"]`, old folders in `LEGACY_DIRS`.
 
 ## 10. Packaging
 
