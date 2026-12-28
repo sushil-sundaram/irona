@@ -2,6 +2,7 @@ import gzip
 import json
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -171,6 +172,26 @@ class TestFreerouting(Tmp):
         self.assertEqual([f["code"] for f in commands._no_planes(job)], ["NO_PLANES"])
         self.assertEqual(commands._no_planes(SimpleNamespace(layers=4, zone_nets={"GND"})), [])
         self.assertEqual(commands._no_planes(SimpleNamespace(layers=2, zone_nets=set())), [])
+
+
+class TestViasInUnpouredAreas(unittest.TestCase):
+    """A via where the pour is forbidden never meets its plane, so the router must be told not to put one there."""
+
+    def cut(self, area_layers, planes):
+        with mock.patch.dict(sys.modules, {"pcbnew": mock.MagicMock()}):
+            from irona.route import kicad_script
+        return kicad_script.nets_cut_off((0, 0, 10, 10), set(area_layers), planes)
+
+    def test_a_net_whose_every_plane_is_cut_out_there_is_cut_off(self):
+        planes = [("GND", {1}, (-5, -5, 20, 20)), ("+3V3", {2}, (-5, -5, 20, 20))]
+        self.assertEqual(self.cut({0, 1, 2, 3}, planes), {"GND", "+3V3"})
+
+    def test_a_net_with_a_plane_left_on_another_layer_is_not(self):
+        planes = [("GND", {0}, (-5, -5, 20, 20)), ("GND", {2}, (-5, -5, 20, 20))]
+        self.assertEqual(self.cut({0}, planes), set())
+
+    def test_a_plane_that_is_elsewhere_does_not_count(self):
+        self.assertEqual(self.cut({1}, [("GND", {1}, (30, 30, 40, 40))]), set())
 
 
 class TestEdgeClearance(Tmp):

@@ -45,6 +45,34 @@ def add_copper(board, spec):
         board.Add(via)
 
 
+def nets_cut_off(area, layers, planes):
+    """The nets that a via inside a no-pour area could not join to any of their planes. `area` is its box, `layers`
+    the layers it keeps copper off, and `planes` the board's zones as (net, layers, box)."""
+    x0, y0, x1, y1 = area
+    left = {}  # net with a plane here -> whether one of its planes survives the area
+    for name, plane_layers, (a0, b0, a1, b1) in planes:
+        if a0 < x1 and x0 < a1 and b0 < y1 and y0 < b1:
+            left[name] = left.get(name, False) or bool(plane_layers - layers)
+    return {name for name, survives in left.items() if not survives}
+
+
+def bar_vias(board):
+    """Forbids vias, for the router only, in no-pour areas where they would not reach their plane: Freerouting is not
+    told where zones may not fill. Signal vias are kept out of those areas too."""
+    def box(zone):
+        r = zone.GetBoundingBox()
+        return r.GetLeft(), r.GetTop(), r.GetRight(), r.GetBottom()
+
+    def layers(zone):
+        return set(zone.GetLayerSet().Seq())
+
+    zones = list(board.Zones())
+    planes = [(z.GetNetname(), layers(z), box(z)) for z in zones if not z.GetIsRuleArea() and z.GetNetname()]
+    for z in zones:
+        if z.GetIsRuleArea() and z.GetDoNotAllowZoneFills() and nets_cut_off(box(z), layers(z), planes):
+            z.SetDoNotAllowVias(True)
+
+
 def run(spec):
     board = pcbnew.LoadBoard(spec["board"])
     remove, nets = spec.get("remove"), set(spec.get("remove_nets", []))
@@ -58,8 +86,11 @@ def run(spec):
     if len(board.Zones()):
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(spec["out"], board)
-    if spec.get("dsn") and not pcbnew.ExportSpecctraDSN(pcbnew.LoadBoard(spec["out"]), spec["dsn"]):
-        raise SystemExit("KiCad could not export the board for Freerouting")
+    if spec.get("dsn"):
+        router_view = pcbnew.LoadBoard(spec["out"])  # changed in memory only, never saved
+        bar_vias(router_view)
+        if not pcbnew.ExportSpecctraDSN(router_view, spec["dsn"]):
+            raise SystemExit("KiCad could not export the board for Freerouting")
 
 
 if __name__ == "__main__":
