@@ -8,6 +8,7 @@ Command line entry point (also used by CI):
     python -m irona erc    PROJECT [--out FILE]       # ERC, contract format
     python -m irona rules  build|check PROJECT        # rule packs -> .kicad_dru / .kicad_pro; check them
     python -m irona versions                          # versions of KiCad, KiBot, SimCraft, ngspice, ...
+    python -m irona ato    ATO_PROJECT PROJECT        # atopile design -> circuit.json
     python -m irona parts  update|search|get|datasheet  # local JLCPCB/LCSC parts library
     python -m irona review PROJECT                    # SI/PI + circuit review
     python -m irona docs   PROJECT                    # report, schematic PDF, Gerbers, BOM, fab zip
@@ -185,6 +186,13 @@ def cmd_parts(args) -> int:
         return contract.EXIT_MISSING
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
+
+
+def cmd_ato(args) -> int:
+    from irona import atopile, contract
+
+    return contract.run("ato", args.board if args.board.is_dir() else args.source, lambda: atopile.take(
+        args.source, args.board, args.build, not args.no_build, args.force, args.dry_run), args.out)
 
 
 def cmd_routable(args) -> int:
@@ -497,6 +505,16 @@ def main(argv=None) -> int:
     a = parts_sub.add_parser("datasheet", help="save one part's datasheet PDF")
     a.add_argument("number")
     p.set_defaults(func=cmd_parts)
+
+    p = sub.add_parser("ato", help="build an atopile project and write its circuit.json into a board folder")
+    p.add_argument("source", type=Path, help="the atopile project (the folder with ato.yaml)")
+    p.add_argument("board", type=Path, help="the KiCad project folder to write into")
+    p.add_argument("--build", default="default", help="which build in ato.yaml (default: default)")
+    p.add_argument("--no-build", action="store_true", help="take the last build as it is")
+    p.add_argument("--force", action="store_true", help="replace a circuit.json that did not come from atopile")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--out", help="write the result file here")
+    p.set_defaults(func=cmd_ato)
 
     p = sub.add_parser("erc", help="electrical-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
     p.add_argument("project", type=Path)

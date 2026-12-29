@@ -83,6 +83,7 @@ python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out F
 python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
+python3 -m irona ato ATO_PROJECT PROJECT [--build NAME] [--no-build] [--force] [--dry-run]
 python3 -m irona sch build PROJECT [--model FILE] [--dry-run] [--force] [--out FILE]
 python3 -m irona sch sync  PROJECT [--model FILE] [--dry-run] [--out FILE]
 python3 -m irona sch edit  PROJECT set-value|set-footprint REF TEXT [--dry-run] [--out FILE]
@@ -132,6 +133,10 @@ A review finding you have judged and accept is set aside in `.kicad-happy.json` 
 `parts update` downloads the JLCPCB/LCSC catalogue as one SQLite file to `~/.local/share/irona/parts` (or `$IRONA_PARTS`). By default it is the subset with 5 or more in stock that [jlcpcb-parts-database](https://github.com/CDFER/jlcpcb-parts-database) builds from [jlcparts](https://github.com/yaqwsx/jlcparts); it needs no account or key. `search` and `get` then work offline and print the datasheet link with each part. Stock and prices are as old as the download (`library_age_days`). `datasheet` saves one part's PDF under the library folder. The MCP server offers the same library as `search_parts` and `get_part`.
 
 `get --online` also asks DigiKey and Mouser, with your own keys: `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`, and `MOUSER_SEARCH_API_KEY`. Their answers are shown under each supplier's name and are not saved, because Mouser's API terms do not allow storing them.
+
+### Designs written in atopile
+
+[atopile](https://atopile.io) describes a circuit as code. It is a separate install that needs Python 3.14 (`uv tool install atopile --python 3.14`); set `IRONA_ATO` if `ato` is not on PATH. `irona ato ATO_PROJECT PROJECT` runs `ato build` and writes `PROJECT/circuit.json` from the parts and nets of the board atopile wrote, and names its footprint libraries in `PROJECT/fp-lib-table`. `board init`, `place` and `route` then work as for a schematic. There is no KiCad schematic on this path, so the commands that read one (`erc`, `bom`, `spice`, `sch`) do not apply.
 
 ### Changing an approved schematic
 
