@@ -214,7 +214,7 @@ max_temp_c = 85.0         # default 85
 
 `sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/` and used by the review and the design report until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
 
-`irona sim current` needs no SimCraft. For each `[[load]]` it checks the tracks and vias that carry the whole current against the IPC-2221 width for a `temp_rise_c` rise (from `routing.toml`, default 10 K) and the copper weight in `rules/project.toml` (`copper_oz` outer, `inner_copper_oz` inner, default 0.5). A via is rated on its barrel with 20 µm of plating. Zones, parallel tracks and groups of vias are not judged.
+`irona sim current` needs no SimCraft. For each `[[load]]` it checks the tracks and vias that carry the whole current against the IPC-2221 width for a `temp_rise_c` rise (from `routing.toml`, default 10 K) and the copper weight in `rules/project.toml` (`copper_oz` outer, `inner_copper_oz` inner, default 0.5). A via is rated on its barrel with 20 µm of plating. Where the net has a filled zone, it also checks that a wide enough path of copper joins the two pads on one layer (fill zones in KiCad first). Parallel tracks, groups of vias and paths that change layer through zones are not judged.
 
 `irona sim emi` estimates what a switching node radiates, against the selected emissions pack's limit at 10 m, from 30 MHz to 1 GHz. State each node; nothing is guessed:
 
