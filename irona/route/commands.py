@@ -185,7 +185,8 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
            "--via-size", f"{r['via_diameter']:g}", "--via-drill", f"{r['via_drill']:g}",
            "--escalation", "off", "--board-edge-clearance", f"{r['clearance']:g}", "--no-stub-layer-swap"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=job.cfg["time_limit_s"], cwd=job.work)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=job.cfg["time_limit_s"], cwd=job.work,
+                              env=tools.env())
     except subprocess.TimeoutExpired:
         return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
                         f"KiCadRoutingTools did not finish in {job.cfg['time_limit_s']} s; board unchanged.")], info
@@ -277,11 +278,12 @@ def _orthoroute(job: Job, nets: List[str]) -> Tuple[Findings, Dict[str, Any]]:
     main, python = tools.orthoroute_main(), tools.python()
     orp, ors = job.work / "board.ORP", job.work / "board.ORS"
     exchange.write_orp(job.copy, nets, job.layers, job.rules, orp)
-    gpu = subprocess.run([python, "-c", "import cupy; cupy.arange(2).sum()"], capture_output=True).returncode == 0
+    gpu = subprocess.run([python, "-c", "import cupy; cupy.arange(2).sum()"], capture_output=True,
+                         env=tools.env()).returncode == 0
     try:
         proc = subprocess.run([python, "-B", str(main), "headless", str(orp), "-o", str(ors),
                                "--use-gpu" if gpu else "--cpu-only"], capture_output=True, text=True,
-                              timeout=job.cfg["time_limit_s"], cwd=job.work)
+                              timeout=job.cfg["time_limit_s"], cwd=job.work, env=tools.env())
     except subprocess.TimeoutExpired:
         return [finding("", "ROUTER_TIMEOUT", "needs_a_look",
                         f"OrthoRoute did not finish in {job.cfg['time_limit_s']} s; left to Freerouting.")], {}

@@ -23,6 +23,12 @@ def home() -> Path:
     return Path(os.environ.get("IRONA_HOME") or Path.home() / ".local" / "share" / "irona")
 
 
+def env() -> dict:
+    """The environment for the routers' Python: without the caller's own PYTHONPATH and PYTHONHOME, which KiCad
+    sets for its bundled Python and which would load packages built for another version."""
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+
+
 def _need(path: Path, what: str, flag: str = "") -> Path:
     if not path.exists():
         raise MissingInput(f"{what} is not installed: run `irona route install{flag}`")
