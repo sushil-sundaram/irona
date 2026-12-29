@@ -1,7 +1,9 @@
 """`irona sim current`: is the copper on each current path of sim.toml wide enough? No simulator needed.
 
-Only copper that carries a path's whole current is judged: tracks and vias that every route from source to load runs
-through. Zones, parallel tracks and groups of vias share the current in a way not modelled here, so they are not."""
+Judged: tracks and vias that carry a path's whole current (every route from source to load runs through them), and,
+where the net has a filled zone, whether a wide enough path of copper joins the two pads on one layer (pour.py).
+Parallel tracks, groups of vias and paths that change layer through zones share the current in a way not modelled
+here, so they are not."""
 
 import math
 from pathlib import Path
@@ -11,7 +13,7 @@ from irona import rules
 from irona.board import Board
 from irona.contract import MissingInput, finding
 from irona.route import select
-from irona.sim import copper, settings
+from irona.sim import copper, pour, settings
 from irona.sim.commands import _open
 
 Findings = List[Dict[str, Any]]
@@ -43,6 +45,20 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
                 narrow.append((t["width_mm"] / need, t, need))
         weak = [v for v in vias if amps > via_current(v["drill"], rise_c)]
         row = dict(x, series_tracks=len(tracks), narrow_tracks=len(narrow), single_vias=len(vias))
+        judged = {}  # layer -> is there a wide enough path through the pour
+        for layer in dict.fromkeys(z["layer"] for z in board.zones if z["net_name"] == x["net"]):
+            outer = layer in ("F.Cu", "B.Cu")
+            need = select.width_for(amps, rise_c, outer_oz if outer else inner_oz, outer)
+            wide = pour.wide_path(board, x["from"], x["to"], need, layer)
+            if wide is not None:
+                judged[layer] = (wide, need)
+        on = next((layer for layer, (wide, _) in judged.items() if wide), None)
+        if on:  # copper on one layer carries it, whatever tracks and vias lie beside it
+            row.update(wide_path_layer=on)
+            findings.append(finding(x["net"], "CURRENT_OK", "suggested",
+                                    f"{path}: a path of copper at least {judged[on][1]:.2f} mm wide joins them on {on}."))
+            rows.append(row)
+            continue
         if narrow:
             _, worst, need = min(narrow, key=lambda n: n[0])
             row.update(narrowest_mm=worst["width_mm"], needed_mm=need)
@@ -59,11 +75,22 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
                 x["net"], "CURRENT_VIA_SINGLE", "your_call",
                 f"{path}: all of it goes through one {v['drill']:g} mm via, good for about {each:.1f} A at a "
                 f"{rise_c:g} K rise: use at least {math.ceil(amps / each)} vias side by side.", at=list(v["at"])))
-        if not (narrow or weak):
-            if tracks or vias:
+        if judged and not (narrow or weak):
+            layer, (_, need) = next(iter(judged.items()))
+            findings.append(finding(
+                x["net"], "CURRENT_COPPER_NARROW", "your_call",
+                f"{path}: no path of copper {need:.2f} mm wide joins them on {layer}: widen the pour. Parallel copper "
+                f"is not added up."))
+        elif not (narrow or weak):
+            unfilled = any(z["net_name"] == x["net"] and not z.get("filled", True) for z in board.zones)
+            if unfilled:
+                findings.append(finding(x["net"], "CURRENT_NOT_JUDGED", "suggested",
+                                        f"{path}: the net has a zone with no fill: fill all zones in KiCad (B), save, "
+                                        f"and run this again."))
+            elif tracks or vias:
                 findings.append(finding(x["net"], "CURRENT_OK", "suggested",
                                         f"{path}: the tracks and vias that carry all of it are within a "
-                                        f"{rise_c:g} K rise. Zones and parallel copper are not judged."))
+                                        f"{rise_c:g} K rise. Parallel copper is not judged."))
             else:
                 findings.append(finding(x["net"], "CURRENT_NOT_JUDGED", "suggested",
                                         f"{path}: no single track or via carries all of it (zones, parallel copper "

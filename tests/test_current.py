@@ -120,3 +120,44 @@ class TestCli(unittest.TestCase):
         toml.write_text(toml.read_text().replace("current_a = 2.0", "current_a = 10.0"))
         code, out = self.run_cli("sim", "current", str(self.dir))
         self.assertIn("CURRENT_TRACK_NARROW", out)
+
+
+def pour(*rect, layer="F.Cu", filled=True):
+    x0, y0, x1, y1 = rect
+    return {"net_name": "VM", "layer": layer, "filled": filled,
+            "polygon": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], "box": rect}
+
+
+class TestPours(unittest.TestCase):  # 5 A on 1 oz at 10 K needs about 2.8 mm
+    def test_a_wide_pour_passes(self):
+        found, rows = check(board([], zones=[pour(-1, -3, 21, 3)]))
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+        self.assertEqual(rows[0]["wide_path_layer"], "F.Cu")
+
+    def test_a_neck_in_a_pour_is_flagged(self):
+        zones = [pour(-1, -3, 8, 3), pour(8, -0.5, 13, 0.5), pour(13, -3, 21, 3)]
+        found, _ = check(board([], zones=zones))
+        self.assertEqual(codes(found), ["CURRENT_COPPER_NARROW"])
+        self.assertEqual(found[0]["bucket"], "your_call")
+
+    def test_a_pour_over_a_narrow_track_carries_it(self):
+        found, _ = check(board([track(0, 20, 0.3)], zones=[pour(-1, -3, 21, 3)]))
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+
+    def test_copper_that_does_not_touch_the_pad_is_not_counted(self):
+        found, _ = check(board([], zones=[pour(1.2, -3, 21, 3)]))
+        self.assertEqual(codes(found), ["CURRENT_COPPER_NARROW"])
+
+    def test_a_short_gap_bridged_by_spokes_at_a_pad_is_allowed(self):
+        zones = [pour(1.0, -3, 21, 3)]
+        found, _ = check(board([track(0, 1.2, 0.5)], zones=zones))
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+
+    def test_an_unfilled_zone_is_not_judged(self):
+        found, _ = check(board([], zones=[pour(-1, -3, 21, 3, filled=False)]))
+        self.assertEqual(codes(found), ["CURRENT_NOT_JUDGED"])
+        self.assertIn("fill", found[0]["message"])
+
+    def test_pads_on_different_layers_are_not_judged_as_a_pour(self):
+        b = board([], [via(10)], load_layers=("B.Cu",), zones=[pour(-1, -3, 11, 3), pour(9, -3, 21, 3, layer="B.Cu")])
+        self.assertNotIn("CURRENT_COPPER_NARROW", codes(check(b)[0]))
