@@ -1,15 +1,21 @@
 # Irona
 
-Analysis and documentation tools for KiCad 9 and 10. Irona ships as four focused PCB Editor action plugins and a command-line interface that share one dependency-free Python core, plus an MCP server that connects the design to Claude Code, Claude Desktop and Antigravity.
+Design, analysis and documentation tools for KiCad 9 and 10. Irona writes a schematic from a circuit model, makes, places and routes the board, and checks, simulates, reviews and documents it. It is one PCB Editor action plugin and a command-line interface that share one Python core with no third-party dependencies, plus an MCP server that connects the design to Claude Code, Claude Desktop and Antigravity.
 
-| Plugin | Purpose |
+The plugin's window has one tab per job:
+
+| Tab | Purpose |
 | --- | --- |
-| **Irona Simulator** | DC IR drop and current density per net, a lumped thermal hotspot estimate, and microstrip impedance per routed trace. |
-| **Irona Rule Check** | Design-rule check of the board (track, pad and via clearance, drill, annular ring, courtyard overlap, edge clearance, unconnected items) and electrical-rule check of every schematic sheet. |
-| **Irona Design Review** | SI/PI review against IPC-2221/2222/2223/6012, plus a circuit review covering power rails, regulators, EMC pre-compliance and JLCPCB/PCBWay DFM. |
-| **Irona Docs** | Design report PDF, schematic PDF, Gerbers and drill files, BOM and placement CSVs, a fabrication ZIP and an index page. |
+| **Checks** | Design-rule check of the board (track, pad and via clearance, drill, annular ring, courtyard overlap, edge clearance, unconnected items) and electrical-rule check of every schematic sheet. |
+| **Place** | Preview where `irona place` would put the parts, then accept or clear. |
+| **Route critical** | Preview the tracks `irona route critical` would add, then accept or clear. |
+| **Simulator** | DC IR drop and current density per net, a lumped thermal hotspot estimate, and microstrip impedance per routed trace. |
+| **Review** | SI/PI review against IPC-2221/2222/2223/6012, plus a circuit review covering power rails, regulators, EMC pre-compliance and JLCPCB/PCBWay DFM. |
+| **Docs** | Design report PDF, schematic PDF, Gerbers and drill files, BOM and placement CSVs, a fabrication ZIP and an index page. |
 
-The plugin dialogs use the [Dracula](https://draculatheme.com) colour palette.
+The plugin window uses the [Dracula](https://draculatheme.com) colour palette.
+
+The screenshots below show the earlier separate windows; the same controls are now tabs of one window, and the Checks tab also names the rule packs in use.
 
 | Simulator | Design Review |
 | --- | --- |
@@ -21,7 +27,9 @@ The plugin dialogs use the [Dracula](https://draculatheme.com) colour palette.
 
 - KiCad 9.0 or 10.0 (native or Flatpak) for the plugins
 - Python 3.11 or later for the CLI; no third-party packages are required
-- `kicad-cli` for Gerber, drill and schematic PDF export. It is found on `PATH`, inside the KiCad Flatpak, or via `flatpak run`. Without it those outputs are reported as skipped.
+- `kicad-cli` for Gerber, drill and schematic PDF export, `circuit export`, `sch`, `bom`, `drc --kicad`, `erc --kicad` and routing. It is found on `PATH`, inside the KiCad Flatpak, or via `flatpak run`. Without it `docs` reports those outputs as skipped, and the other commands say it is missing.
+- KiCad's Python (`pcbnew`, native or Flatpak) for `board init`, `place` and `route`
+- Only for the commands that use them: [SimCraft](https://github.com/sushil-sundaram/simcraft) (`sim dc|thermal|emi`), ngspice (`spice`), Java 21 or newer and the routers from `route install` (`route`), and KiBot, Docker or Podman (the extra `docs` outputs)
 
 ## Installation
 
@@ -31,7 +39,7 @@ cd irona
 python3 install_kicad_plugins.py
 ```
 
-The installer copies the Irona plugin into the user plugin folder of every KiCad 9/10 installation it finds and points them at the cloned repository, so updating the repository updates the plugins after a KiCad restart. It also removes retired Irona plugins (including the four separate ones) if present.
+The installer copies the Irona plugin into the user plugin folder of every KiCad 9/10 installation it finds and points them at the cloned repository, so updating the repository updates the plugin after a KiCad restart. It also removes retired Irona plugins (including the four separate ones) if present.
 
 | Option | Effect |
 | --- | --- |
@@ -45,15 +53,15 @@ Restart the PCB Editor, or choose **Tools → External Plugins → Refresh Plugi
 
 The **Irona** button opens one window with a tab for each job. It works from the files on disk, so save the board and schematic first. Outputs are written to `<project>/irona-out/`.
 
-- **Checks** — set the minimum clearance and drill size, then select **Run** (DRC and ERC).
-- **Place** and **Route critical** — **Preview** draws the proposal on `User.9` without changing anything. **Accept** applies it to the open board, which you then check and save; an accepted placement is also written to an `[accepted]` table in `placement.toml`, which `irona place` holds to until you delete it. **Clear preview** removes the drawing. These need `circuit.json`, and routing needs `irona route install`.
+- **Checks** — the minimum clearance and drill size start at the project's rule packs' values; change one to override it, then select **Run** (DRC and ERC).
+- **Place** and **Route critical** — **Preview** draws the proposal on `User.9` (the comments layer where the board has `User.9` switched off) without changing anything. **Accept** applies it to the open board, which you then check and save; an accepted placement is also written to an `[accepted]` table in `placement.toml`, which `irona place` holds to until you delete it. **Clear preview** removes the drawing. These need `circuit.json`, and routing needs `irona route install`.
 - **Simulator** — enter the load current for each supply net and the dissipation of each power component, set the ambient temperature and limits, then select **Run**. Inputs are saved to `<project>/irona-sim.json` and reused by the CLI and the design report.
-- **Review** — runs the SI/PI and circuit reviews; results can be filtered by severity, and the full Markdown report is available from **Open report**.
+- **Review** — runs the SI/PI and circuit reviews; results can be filtered by severity, and the circuit review's Markdown report is available from **Open report**.
 - **Docs** — select **Generate**. Double-click a result row to open that file. KiBot's outputs need `irona docs` in a terminal when KiCad runs as a Flatpak.
 
 ## MCP server
 
-`python3 -m irona mcp` serves the design over stdio to any MCP client (Claude Code, Claude Desktop, Antigravity), which brings its own model and web search; no API key is needed. The tools are a project overview (every part with value, footprint, MPN, manufacturer and datasheet link), per-part pin detail (pin name, electrical type, net and the pins it connects to), net listings, and Irona's rule check, design review and simulation. Connectivity comes from the saved board, pin names from the schematic's symbols, and part fields from the schematic.
+`python3 -m irona mcp` serves the design over stdio to any MCP client (Claude Code, Claude Desktop, Antigravity), which brings its own model and web search; no API key is needed. The tools are a project overview (every part with value, footprint, MPN, manufacturer and datasheet link), per-part pin detail (pin name, electrical type, net and the pins it connects to), net listings, and Irona's rule check, design review and simulation. Connectivity comes from the saved board (from `circuit.json` when there is no board), pin names from the schematic's symbols, and part fields from the schematic.
 
 Register it with `install_kicad_plugins.py --register-mcp`, or add it by hand:
 
@@ -69,14 +77,16 @@ Register it with `install_kicad_plugins.py --register-mcp`, or add it by hand:
 }
 ```
 
-`--project` is optional: every tool also takes a `project` argument, and `find_projects` lists the KiCad projects under a folder.
+`--project` is optional: the design tools also take a `project` argument, and `find_projects` lists the KiCad projects under a `root` folder.
 
 Availability, pricing and datasheet details come from the client's web search at the time of the question and can change; treat the answers as a starting point for review, not a substitute for checking the datasheet.
 
 ## Command-line interface
 
 ```bash
-python3 -m irona sim    dc|thermal PROJECT [--out FILE]      # SimCraft, inputs from sim.toml
+python3 -m irona sim    dc PROJECT [--out FILE]              # SimCraft, inputs from sim.toml
+python3 -m irona sim    thermal PROJECT [--quick] [--mesh MM] [--out FILE]
+python3 -m irona sim    emi PROJECT [--mesh MM] [--out FILE]
 python3 -m irona sim    PROJECT [--current NET=A ...] [--power REF=W ...] [--ambient C] [--save] [--check]
 python3 -m irona check  PROJECT [--check]
 python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out FILE]
@@ -108,9 +118,9 @@ python3 -m irona docs   PROJECT [--out DIR] [--check]
 python3 -m irona mcp    [--project PROJECT]
 ```
 
-`sim`, `check`, `review` and `docs` print JSON. With `--check`, the command exits with status 1 when a limit is exceeded or an error is found, which makes it suitable as a CI gate. When `sim` is run without inputs it uses those saved in `irona-sim.json`.
+`sim PROJECT`, `check`, `review` and `docs` print JSON. With `--check`, `sim PROJECT`, `check` and `docs` exit with status 1 when a limit is exceeded, an error is found or (for `docs`) an output could not be made, which makes them suitable as CI gates. (`review --check NAME` is different: it runs one review check.) When `sim PROJECT` is run without inputs it uses those saved in `irona-sim.json`.
 
-`drc` and `erc` follow Irona's command contract: one JSON finding per line (`ref`, `code`, `bucket`, `message`, `fixable`), where `bucket` is `your_call` (blocks approval), `suggested` (advisory) or `needs_a_look` (crash or out of scope). They exit 0 when the check ran, even if it found errors; 1 when it crashed; 10 when a required input or tool is missing. `--out FILE` also writes a result file with the counts, a digest of the project's input files and the engine's report. `versions` prints the versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona (`null` when not found).
+`drc`, `erc` and the other engine commands (`sim dc|thermal|emi`, `rules build|check`, `circuit export`, `sch`, `board init`, `place`, `route`, `routable`, `facts check`, `bom`, `spice`) follow Irona's command contract: one JSON finding per line (`ref`, `code`, `bucket`, `message`, `fixable`), where `bucket` is `your_call` (blocks approval), `suggested` (advisory) or `needs_a_look` (crash or out of scope). They exit 0 when the check ran, even if it found errors; 1 when it crashed; 10 when a required input or tool is missing. `--out FILE` also writes a result file with the counts, a digest of the project's input files and the engine's report. `versions` prints the versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona (`null` when not found).
 
 `drc --kicad` and `erc --kicad` run KiCad's own checks (`kicad-cli`, native or the `org.kicad.KiCad` Flatpak) and report them in the same format; `drc --kicad` also says when the generated rules file is missing or out of date.
 
@@ -144,7 +154,7 @@ A review finding you have judged and accept is set aside in `.kicad-happy.json` 
 
 ### circuit.json
 
-`circuit export` writes `circuit.json` next to the schematic from KiCad's own netlist: every part (reference, value, footprint, symbol, pins and their nets, pin names and types), every net with its pins, the nets that carry a PWR_FLAG, and the free text on each sheet. ERC, the design review, the PDF report's BOM and the MCP tools read parts and nets from it. It needs `kicad-cli`, and it refuses to write when the export looks broken (for example when the schematic's symbols are missing and pins come out as `Pad??`). An older `<project>_netlist.json` is still read when there is no `circuit.json`.
+`circuit export` writes `circuit.json` next to the schematic from KiCad's own netlist: every part (reference, value, footprint, symbol, pins and their nets, pin names and types), every net with its pins, the nets that carry a PWR_FLAG, and the free text on each sheet. ERC, the SI/PI review, the PDF report's BOM, `board init`, `place`, `route` and `facts check` read it; the MCP design tools take connectivity from the board and fall back to this file when there is none. It needs `kicad-cli`, and it refuses to write when the export looks broken (for example when the schematic's symbols are missing and pins come out as `Pad??`). An older `<project>_netlist.json` is still read when there is no `circuit.json`.
 
 ### Building a schematic from circuit.toml
 
@@ -226,7 +236,7 @@ power_w = 0.35
 max_temp_c = 85.0         # default 85
 ```
 
-`sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/` and used by the review and the design report until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
+`sim dc` blocks on a drop over its limit, or a track that would heat by more than 20 K (IPC-2221). Where current runs through zones or pads no track heating is judged; check the reported peak density. Results are kept in `irona-out/sim/`; the review uses the DC result, and the design report the DC and thermal results, until the board or `sim.toml` changes. On the sample board a temperature moves by about ±5 °C with the mesh size (`--mesh`), so treat a part close to its limit with care. `irona sim thermal --quick` gives the lumped estimate, which ignores conduction.
 
 `irona sim current` needs no SimCraft. For each `[[load]]` it checks the tracks and vias that carry the whole current against the IPC-2221 width for a `temp_rise_c` rise (from `routing.toml`, default 10 K) and the copper weight in `rules/project.toml` (`copper_oz` outer, `inner_copper_oz` inner, default 0.5). A via is rated on its barrel with 20 µm of plating. Where the net has a filled zone, it also checks that a wide enough path of copper joins the two pads on one layer (fill zones in KiCad first). Parallel tracks, groups of vias and paths that change layer through zones are not judged.
 
@@ -268,7 +278,7 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 ### Routing
 
-`route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both end with KiCad's DRC and report what is unrouted. On 4 or more layers, add ground and power planes first (`[[zone]]` in `board.toml`), and give the project design rules fine enough for its parts. Signal tracks are kept off inner layers that are mostly plane. Planes made by `board init` use your project's clearance; in zones you drew yourself, KiCad's 0.5 mm default can cut a plane apart between fine vias, so set the zone clearance to 0 (the net class rule then applies).
+`route critical` routes the switching, high-current and listed nets with [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) and locks them. `route auto` routes the rest with [Freerouting](https://github.com/freerouting/freerouting); on boards with 4 or more layers and more than 500 remaining nets, [OrthoRoute](https://github.com/bbenchoff/OrthoRoute) (GPU) goes first and Freerouting finishes. Both are given the project's copper-to-edge clearance. Both end with KiCad's DRC and report what is unrouted. On 4 or more layers, add ground and power planes first (`[[zone]]` in `board.toml`), and give the project design rules fine enough for its parts. Signal tracks are kept off inner layers that are mostly plane. Freerouting is not told where a zone may not fill, so in a rule area that forbids the pour on every plane layer of a net, Irona tells it to place no vias at all (signal vias included). Planes made by `board init` use your project's clearance; in zones you drew yourself, KiCad's 0.5 mm default can cut a plane apart between fine vias, so set the zone clearance to 0 (the net class rule then applies).
 
 `route pours` (run it first) adds a filled pour for each `[[load]]` in `sim.toml` that needs more than 1 mm of copper (`--min-width`), and keeps it only if a wide enough path runs through the fill and KiCad finds no new error. Pads join these pours solid. Pads on different outer layers get a pour on each and an array of vias between them, sized from the current.
 
@@ -313,7 +323,7 @@ page = 6
 
 ### Rule packs
 
-Design limits come from rule packs: TOML files in `irona/rules/packs/`, each with its source document, the date it was read, and a reference per value. The defaults are:
+Design limits come from rule packs: TOML files in `irona/rules/packs/`, each with its source document, the date it was read, and a reference per value. These ship with Irona; the first three are the defaults:
 
 | Pack | Kind | Source |
 |---|---|---|
@@ -337,7 +347,7 @@ VIN = 48
 
 Packs in `<project>/rules/packs/` override built-in ones of the same name. When packs are combined, a minimum takes the larger value, a maximum the smaller, and a set the intersection. Copper clearance between two nets is the largest of the fab minimum, the IPC spacing for the voltage between them, and the net class in the `.kicad_pro`.
 
-`rules build` writes `<project>.kicad_dru` (layer minimums plus a clearance rule for each voltage band) and raises, never lowers, the board minimums and net classes in the `.kicad_pro`; it keeps `.bak` copies of files it replaces. `rules check` reports when the rules file is missing or stale, when the `.kicad_pro` is looser than the packs, and when the board breaks a fab limit such as layer count or thickness. Irona's `drc`, the Rule Check plugin, the design review and the EMC analysis all use the same packs; a clearance or drill typed into the plugin, or passed with `--clearance` / `--drill`, is reported as an override.
+`rules build` writes `<project>.kicad_dru` (layer minimums plus a clearance rule for each voltage band) and raises, never lowers, the board minimums and net classes in the `.kicad_pro`; it keeps `.bak` copies of files it replaces. `rules check` reports when the rules file is missing or stale, when the `.kicad_pro` is looser than the packs, and when the board breaks a fab limit such as layer count or thickness. Irona's `drc`, the plugin's Checks tab, the design review and the EMC analysis all use the same packs; a clearance or drill typed into the plugin, or passed with `--clearance` / `--drill`, is reported as an override.
 
 Example using the bundled sample project:
 
@@ -350,7 +360,7 @@ python3 -m irona docs projects/buck_12v_3v3
 
 ## Methodology and limitations
 
-Results are first-order engineering estimates intended to catch problems early. They do not replace field-solver or FEM analysis.
+Results from the built-in models below (`irona sim PROJECT`, the Simulator tab, `sim thermal --quick` and the design review) are first-order engineering estimates intended to catch problems early. They do not replace field-solver or FEM analysis; `sim dc`, `sim thermal` and `sim emi` use SimCraft for that, with the limits described above.
 
 - **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper.
 - **Thermal** — natural-convection lumped model over the board outline (Edge.Cuts), with a 1.35 hotspot factor.
@@ -371,12 +381,24 @@ The tests run against the sample projects in `projects/`. `buck_12v_3v3` is a cl
 irona/                  core library (standard library only)
   sexpr.py, board.py    KiCad S-expression reader; .kicad_pcb model shared by DRC, simulator and review
   contract.py           command contract: findings, exit codes, result files, tool versions
-  simulation.py         board simulator
+  rules/                rule packs and the .kicad_dru / .kicad_pro they generate
+  circuit.py            circuit.json
+  schgen/, schedit.py   schematic from circuit.toml; edits to an existing one
+  layout/               board init and placement
+  route/                critical and auto routing, pinned routers
+  routability.py        can the placed board be routed at all
+  sim/                  SimCraft DC, thermal and EMI runs
+  simulation.py         built-in estimates
   drc.py, erc.py        rule checks
+  kicad_cli.py          KiCad's own DRC and ERC
+  bom.py, spice.py      fab BOM; ngspice subcircuit checks
+  facts.py              datasheet facts
   sipi_review.py        SI/PI and IPC review
   circuit_review.py     circuit review (wraps the vendored analyzers in happy/)
   report_pdf.py         PDF design report
   docs.py               kicad-cli exports, BOM, placement, fab package
+  kibot.py              KiBot outputs (kibot.yaml)
+  preview.py, kicad_board.py  the plugin's preview and Accept
   design_context.py     parts, fields and pin-to-net connectivity of a project
   mcp_tools.py          design tools served by the MCP server
   mcp_server.py         MCP server (stdio)
