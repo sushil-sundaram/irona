@@ -7,8 +7,9 @@ import re
 import shutil
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from irona import circuit, sexpr
 from irona.board import Board
@@ -187,25 +188,33 @@ def _build_rules(project_dir: Path, layers: int) -> Findings:
 
 
 # ---------------------------------------------------------------------- place
-def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
-    project_dir, name, data = _project(project_dir)
-    pcb = project_dir / f"{name}.kicad_pcb"
-    if not pcb.exists():
-        raise MissingInput(f"{pcb} not found: run `irona board init` first")
-    root = sexpr.parse(pcb.read_text(encoding="utf-8"))
-    if not force and any(sexpr.child(root, kind) for kind in ("segment", "arc", "via")):
-        return [finding(pcb.name, "BOARD_HAS_TRACKS", "your_call",
-                        "The board has tracks, which moving parts would break; `irona place --force` places anyway.")], {}
+@dataclass
+class Scene:
+    """What placing a board starts from: the parts that may move, and everything they must stay clear of."""
+    pcb: Path
+    data: Dict[str, Any]
+    cfg: "settings.BoardSettings"
+    where: "settings.Placement"
+    area: place.Box
+    edges: list
+    items: List["place.Item"]
+    obstacles: List[place.Box]
+    supplies: Set[str]
 
+
+def scene(project_dir: Path, pcb: Path, data: Dict[str, Any]) -> Union[Scene, Findings]:
+    """The board as the placer sees it, or the findings that say why it cannot be placed."""
+    name = pcb.stem
+    root = sexpr.parse(pcb.read_text(encoding="utf-8"))
     components = {c["ref"]: c for c in data["components"]}
     try:
         cfg = settings.load_board(project_dir / settings.BOARD_FILE)
         where = settings.load_placement(project_dir / settings.PLACEMENT_FILE, components)
     except settings.SettingsError as e:
-        return _invalid(e), {}
+        return _invalid(e)
     board = Board(pcb)
     if not board.edges:
-        return [finding(pcb.name, "BOARD_NO_OUTLINE", "your_call", "The board has nothing on Edge.Cuts.")], {}
+        return [finding(pcb.name, "BOARD_NO_OUTLINE", "your_call", "The board has nothing on Edge.Cuts.")]
     area = tuple(board.board_rect)
     edges = [segment for node in root[1:]
              if isinstance(node, list) and node and str(node[0]).startswith("gr_")
@@ -216,7 +225,7 @@ def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -
                    if (c["ref"], n) in got and got[(c["ref"], n)] != net)
     if stale:
         return [finding(pcb.name, "BOARD_OUT_OF_SYNC", "your_call",
-                        f"pad nets differ from circuit.json: {', '.join(stale[:8])}. Update the board first.")], {}
+                        f"pad nets differ from circuit.json: {', '.join(stale[:8])}. Update the board first.")]
 
     supplies = set(data.get("power_flags", [])) | {
         net for c in data["components"] for pin, net in c["pins"].items()
@@ -256,11 +265,29 @@ def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -
     absent = sorted(set(components) - seen)
     if absent:
         return [finding(pcb.name, "BOARD_OUT_OF_SYNC", "your_call",
-                        f"circuit.json has parts the board lacks: {', '.join(absent)}. Run `irona board init`.")], {}
+                        f"circuit.json has parts the board lacks: {', '.join(absent)}. Run `irona board init`.")]
 
     placed = {i.ref for i in items}  # settings may name parts that are not moved here
     where.edge = {r: s for r, s in where.edge.items() if r in placed}
     where.anchors = {r: a for r, a in where.anchors.items() if r in placed}
+    return Scene(pcb, data, cfg, where, area, edges, items, obstacles, supplies)
+
+
+def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    project_dir, name, data = _project(project_dir)
+    pcb = project_dir / f"{name}.kicad_pcb"
+    if not pcb.exists():
+        raise MissingInput(f"{pcb} not found: run `irona board init` first")
+    root = sexpr.parse(pcb.read_text(encoding="utf-8"))
+    if not force and any(sexpr.child(root, kind) for kind in ("segment", "arc", "via")):
+        return [finding(pcb.name, "BOARD_HAS_TRACKS", "your_call",
+                        "The board has tracks, which moving parts would break; `irona place --force` places anyway.")], {}
+
+    found = scene(project_dir, pcb, data)
+    if isinstance(found, list):
+        return found, {}
+    cfg, where, area, edges = found.cfg, found.where, found.area, found.edges
+    items, obstacles, supplies = found.items, found.obstacles, found.supplies
     result = place.place(items, area, supplies, where, keepouts=cfg.keepouts, obstacles=obstacles, edges=edges)
 
     moves = {r: list(p) for r, p in result.positions.items()}

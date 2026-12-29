@@ -78,6 +78,11 @@ def run(spec):
     add_copper(board, spec)
     if "pours" in spec:
         add_pours(board, spec["pours"])
+    solid = {tuple(p) for p in spec.get("solid_pads", [])}
+    for footprint in board.GetFootprints() if solid else []:
+        for pad in footprint.Pads():
+            if (footprint.GetReference(), pad.GetNumber()) in solid:
+                pad.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
     if len(board.Zones()):
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(spec["out"], board)

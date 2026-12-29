@@ -142,12 +142,16 @@ def _has_tracks(job: Job, count: int) -> Findings:
                     f"The board already has {count} tracks or vias; in a terminal, --force replaces them (a copy is kept).")]
 
 
-def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False,
+                   keep_locked: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    """`keep_locked` routes around locked copper that is already there instead of refusing the board."""
     try:
         job = Job(project_dir)
     except select.SettingsError as e:
         return _settings_findings(e), {}
     existing = len(job.board.tracks) + len(job.board.vias)
+    if keep_locked and not _unlocked_copper(job.pcb.read_text(encoding="utf-8")):
+        existing = 0
     if existing and not force:
         return _has_tracks(job, existing), {}
     place_file = job.project / "placement.toml"
@@ -237,14 +241,14 @@ def keep_planes(dsn: str) -> str:
     return layer.sub(lambda m: m.group(1) + ("power)" if m.group(2) in mostly else "signal)"), dsn)
 
 
-def _freerouting(job: Job) -> Optional[Findings]:
+def _freerouting(job: Job, passes: int = MAX_PASSES) -> Optional[Findings]:
     """Routes what is left on the scratch board. Returns findings only when it could not."""
     jar, java = tools.freerouting_jar(), tools.java()
     dsn, ses = job.work / "board.dsn", job.work / "board.ses"
     job.edit("dsn", dsn=str(dsn))
     dsn.write_text(keep_planes(dsn.read_text(encoding="utf-8")), encoding="utf-8")
     limit = int(job.cfg["time_limit_s"])
-    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(MAX_PASSES),
+    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(passes),
            "--router.automatic_neckdown=false",  # no thinner than the rules
            f"--router.job_timeout={limit // 3600:02}:{limit % 3600 // 60:02}:{limit % 60:02}"]
     if not job.cfg["optimize"]:  # it takes minutes to tidy copper and connects nothing more
@@ -299,7 +303,7 @@ def _orthoroute(job: Job, nets: List[str]) -> Tuple[Findings, Dict[str, Any]]:
 
 
 def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
-               dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+               dry_run: bool = False, passes: int = MAX_PASSES) -> Tuple[Findings, Dict[str, Any]]:
     try:
         job = Job(project_dir)
     except select.SettingsError as e:
@@ -330,7 +334,7 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
         found, more = _orthoroute(job, nets)
         findings += found
         info.update(more)
-    failed = _freerouting(job)
+    failed = _freerouting(job, passes)
     if failed:
         return findings + failed, info
 
