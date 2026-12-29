@@ -304,6 +304,11 @@ def cmd_board(args) -> int:
     return contract.run(name, args.project, engine, args.out)
 
 
+def cmd_bench(args) -> int:
+    from irona.bench import commands
+    return commands.main(args)
+
+
 def cmd_route(args) -> int:
     """irona route critical / auto / install."""
     from irona import contract
@@ -550,6 +555,27 @@ def main(argv=None) -> int:
     r.add_argument("--orthoroute", action="store_true", help="also OrthoRoute and its GPU libraries")
     r.add_argument("--out", help="write the result file here")
     r.set_defaults(func=cmd_route)
+
+    p = sub.add_parser("bench", help="score routed boards, or route and score the PCBWorld benchmark boards")
+    bench = p.add_subparsers(dest="bench_command", required=True)
+    b = bench.add_parser("score", help="score one routed board (needs its .kicad_pro beside it)")
+    b.add_argument("board", help="routed .kicad_pcb")
+    before = b.add_mutually_exclusive_group(required=True)
+    before.add_argument("--bare", help="the same board with no tracks or vias")
+    before.add_argument("--open-before", type=int, help="open connections on the bare board")
+    b = bench.add_parser("run", help="route benchmark boards with Freerouting and score them")
+    b.add_argument("corpus", help="folder of <NNNN>_<name> boards (tools/bench/README.md)")
+    b.add_argument("--jar", required=True, help="Freerouting jar (the paper uses 2.1.0)")
+    b.add_argument("--out", required=True, help="write results here (JSON)")
+    b.add_argument("--tier", choices=("A", "B", "C"))
+    b.add_argument("--family", choices=("motor", "power", "mcu"))
+    b.add_argument("--names", nargs="+", help="only these boards")
+    b.add_argument("--limit", type=int)
+    b.add_argument("--runs", type=int, default=5)
+    b.add_argument("--keep", help="folder for each board's best routed result")
+    b.add_argument("--jobs", type=int, default=1, help="boards routed at once (timings suffer above 1)")
+    b.add_argument("--timeout", type=int, default=1800, help="seconds per run")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)
