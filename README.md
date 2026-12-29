@@ -230,6 +230,8 @@ max_temp_c = 85.0         # default 85
 
 `irona sim current` needs no SimCraft. For each `[[load]]` it checks the tracks and vias that carry the whole current against the IPC-2221 width for a `temp_rise_c` rise (from `routing.toml`, default 10 K) and the copper weight in `rules/project.toml` (`copper_oz` outer, `inner_copper_oz` inner, default 0.5). A via is rated on its barrel with 20 µm of plating. Where the net has a filled zone, it also checks that a wide enough path of copper joins the two pads on one layer (fill zones in KiCad first). Parallel tracks, groups of vias and paths that change layer through zones are not judged.
 
+`irona search` ranks layouts partly by an estimate of the switching loop inductance (`sim/loop.py`: strip formulas, good for comparing layouts of one board, not an absolute figure), and breaks a layout that fails `sim current`.
+
 `irona sim emi` estimates what a switching node radiates, against the selected emissions pack's limit at 10 m, from 30 MHz to 1 GHz. State each node; nothing is guessed:
 
 ```toml
