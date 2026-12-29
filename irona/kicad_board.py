@@ -1,15 +1,18 @@
 """The plugin's changes to the board that is open in KiCad: draw a preview, clear it, accept it. Nothing here saves
 the board: the user looks and saves."""
 
+from pathlib import Path
+
 import pcbnew
 
 from irona import preview
 from irona.layout.settings import PLACEMENT_FILE
-from irona.route.kicad_script import add_copper
+from irona.route.kicad_script import add_copper, add_pours
 
 GROUP = "Irona preview"
 file_state = preview.file_state
 Stale = preview.Stale
+accepted = []  # placements accepted in this KiCad session, for `follow_undo`
 
 
 def _mm(value) -> float:
@@ -54,6 +57,17 @@ def state(board):
             points = [d.GetStart(), d.GetEnd()]
         outline.append(preview.outline_item(kind, *[(pcbnew.ToMM(p.x), pcbnew.ToMM(p.y)) for p in points]))
     return sorted(parts), sorted(copper), sorted(outline)
+
+
+def positions(board):
+    return {p[0]: (p[1], p[2], p[3]) for p in state(board)[0]}
+
+
+def follow_undo(board) -> None:
+    """Call now and then: an undone (or redone) placement takes placement.toml with it."""
+    for record in accepted:
+        if record.path.parent == Path(board.GetFileName()).parent:
+            record.follow(positions(board))
 
 
 def _point(x, y):
@@ -123,6 +137,10 @@ def draw(board, plan) -> None:
         add(text)
     for track in (plan.copper or {}).get("tracks", []):
         shape(pcbnew.SHAPE_T_SEGMENT, track["start"], track["end"], track["width"])
+    for pour in (plan.copper or {}).get("pours", []):
+        corners = pour["polygon"]
+        for start, end in zip(corners, corners[1:] + corners[:1]):
+            shape(pcbnew.SHAPE_T_SEGMENT, start, end, 0.15)
     for via in (plan.copper or {}).get("vias", []):
         at = via["at"]
         shape(pcbnew.SHAPE_T_CIRCLE, at, (at[0] + via["size"] / 2, at[1]), 0.1)
@@ -140,16 +158,27 @@ def accept(board, plan) -> str:
             if board.FindNet(net) is None:
                 raise Stale(f"the board has no net named {net}")
         clear(board)
+        if plan.copper.get("pours"):
+            add_pours(board, plan.copper["pours"])
         add_copper(board, {**plan.copper, "lock": True})
-        message = "Critical tracks added, locked. Press B to refill zones, check, then save (Ctrl+S)."
+        what = "Power pours" if plan.copper.get("pours") else "Critical tracks"
+        message = f"{what} added. Press B to fill zones, check, then save (Ctrl+S)."
     else:
-        preview.write_accepted(plan.pcb.parent / PLACEMENT_FILE, plan.fixed)  # first: if it fails, nothing moves
+        path = plan.pcb.parent / PLACEMENT_FILE
+        old = path.read_text(encoding="utf-8") if path.exists() else None
+        preview.write_accepted(path, plan.fixed)  # first: if it fails, nothing moves
+        was = positions(board)
         clear(board)
         for fp in board.GetFootprints():
             to = plan.moves.get(fp.GetReference())
             if to:
                 fp.SetPosition(_point(to[0], to[1]))
                 fp.SetOrientationDegrees(to[2])
+        now = positions(board)
+        moved = [r for r in now if now[r] != was.get(r)]
+        if moved:
+            accepted.append(preview.Accepted(path, old, path.read_text(encoding="utf-8"),
+                                             {r: was[r] for r in moved}, {r: now[r] for r in moved}))
         message = "Parts moved and pinned in placement.toml. Check, then save the board (Ctrl+S)."
     board.BuildConnectivity()
     _refresh()

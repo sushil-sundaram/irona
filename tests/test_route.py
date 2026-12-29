@@ -1,7 +1,10 @@
 import gzip
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +25,19 @@ BOARD = """(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
   (pad "2" thru_hole circle (at 1 0) (size 1 1) (drill 0.6) (layers "*.Cu") (net "GND")))
  (gr_rect (start 0 0) (end 30 20) (layer "Edge.Cuts"))
 %s)"""
+
+
+class RouterEnv(unittest.TestCase):
+    def test_callers_python_settings_do_not_reach_the_routers(self):
+        """KiCad's Flatpak sets PYTHONPATH to its own packages, which the routers' Python cannot import."""
+        with tempfile.TemporaryDirectory() as other:
+            (Path(other) / "numpy.py").write_text("raise ImportError('built for another Python')")
+            with mock.patch.dict(os.environ, {"PYTHONPATH": other, "PYTHONHOME": other, "KEPT": "1"}):
+                r = subprocess.run([sys.executable, "-c",
+                                    "import os, sys; "
+                                    "print(sys.argv[1] in sys.path, os.environ['KEPT'])", other],
+                                   env=tools.env(), capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "False 1"), r.stderr)
 
 
 class Tmp(unittest.TestCase):
@@ -101,7 +117,7 @@ class TestFreerouting(Tmp):
     """The router run itself, with Java stood in for."""
 
     def run_router(self, output="", open_nets=None, dsn="", **cfg):
-        job = SimpleNamespace(work=self.dir, cfg={**select.DEFAULTS, **cfg}, edits=[],
+        job = SimpleNamespace(work=self.dir, cfg={**select.DEFAULTS, **cfg}, edits=[], rules={"edge_clearance": 0.4},
                               check=lambda: ([], open_nets or {}))
         def edit(out, **spec):
             job.edits.append(out)
@@ -139,6 +155,10 @@ class TestFreerouting(Tmp):
         self.assertEqual([f["code"] for f in failed], ["ROUTER_TIMEOUT", "UNROUTED", "UNROUTED"])
         self.assertIn("2 nets", failed[0]["message"])
 
+    def test_the_router_is_told_how_far_to_stay_from_the_board_edge(self):
+        _, seen, _ = self.run_router()
+        self.assertIn("--router.copper_to_edge_clearance_um=400", seen["cmd"])
+
     def test_no_signals_are_routed_on_a_plane_layer(self):
         self.run_router(dsn=self.dsn(("GND", "In1.Cu", 100), ("+3V3", '"Power plane"', 100)))
         kinds = dict(re.findall(r'\(layer ("[^"]*"|\S+)\s*\(type (\w+)\)', (self.dir / "board.dsn").read_text()))
@@ -167,6 +187,57 @@ class TestFreerouting(Tmp):
         self.assertEqual([f["code"] for f in commands._no_planes(job)], ["NO_PLANES"])
         self.assertEqual(commands._no_planes(SimpleNamespace(layers=4, zone_nets={"GND"})), [])
         self.assertEqual(commands._no_planes(SimpleNamespace(layers=2, zone_nets=set())), [])
+
+
+class TestViasInUnpouredAreas(unittest.TestCase):
+    """A via where the pour is forbidden never meets its plane, so the router must be told not to put one there."""
+
+    def cut(self, area_layers, planes):
+        with mock.patch.dict(sys.modules, {"pcbnew": mock.MagicMock()}):
+            from irona.route import kicad_script
+        return kicad_script.nets_cut_off((0, 0, 10, 10), set(area_layers), planes)
+
+    def test_a_net_whose_every_plane_is_cut_out_there_is_cut_off(self):
+        planes = [("GND", {1}, (-5, -5, 20, 20)), ("+3V3", {2}, (-5, -5, 20, 20))]
+        self.assertEqual(self.cut({0, 1, 2, 3}, planes), {"GND", "+3V3"})
+
+    def test_a_net_with_a_plane_left_on_another_layer_is_not(self):
+        planes = [("GND", {0}, (-5, -5, 20, 20)), ("GND", {2}, (-5, -5, 20, 20))]
+        self.assertEqual(self.cut({0}, planes), set())
+
+    def test_a_plane_that_is_elsewhere_does_not_count(self):
+        self.assertEqual(self.cut({1}, [("GND", {1}, (30, 30, 40, 40))]), set())
+
+
+class TestEdgeClearance(Tmp):
+    PRO = {"board": {"design_settings": {"rules": {"min_copper_edge_clearance": 0.3}}}}
+    DRU = ('(version 1)\n(rule "a"\n\t(constraint edge_clearance (min 0.2mm)))\n'
+           '(rule "b"\n\t(constraint edge_clearance (min 0.4mm)))\n')
+
+    def test_kicads_own_default_without_a_project_setting(self):
+        self.assertEqual(commands.edge_clearance({}, ""), 0.5)
+        self.assertEqual(commands.edge_clearance(self.PRO, ""), 0.3)
+
+    def test_custom_rules_replace_the_project_setting_and_the_widest_counts(self):
+        self.assertEqual(commands.edge_clearance(self.PRO, self.DRU), 0.4)
+
+    def test_the_critical_router_keeps_the_same_distance(self):
+        d = self.dir / "buck_12v_3v3"
+        shutil.copytree(SAMPLES / "buck_12v_3v3", d, ignore=shutil.ignore_patterns("irona-out"))
+        (d / "buck_12v_3v3.kicad_dru").write_text(self.DRU)
+        seen = []
+
+        def fake(cmd, **kw):
+            seen.extend(cmd)
+            raise commands.subprocess.TimeoutExpired(cmd, 1)
+
+        with mock.patch.object(commands.tools, "krt_script", return_value="krt.py"), \
+                mock.patch.object(commands.tools, "python", return_value="python"), \
+                mock.patch.object(commands.Job, "edit"), \
+                mock.patch.object(commands, "_custom_rules_before", return_value=[]), \
+                mock.patch.object(commands.subprocess, "run", fake):
+            commands.route_critical(d, force=True)
+        self.assertEqual(seen[seen.index("--board-edge-clearance") + 1], "0.4")
 
 
 class TestCommands(Tmp):

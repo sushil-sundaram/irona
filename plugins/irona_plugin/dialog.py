@@ -2,10 +2,10 @@
 
 from irona.kicad_ui import IronaDialog, style_tree
 
-from . import changes, checks, docs_tab, review, simulator
+from . import changes, checks, docs_tab, power, review, search_tab, simulator
 
 TABS = [("Checks", checks.Dialog), ("Place", changes.Place), ("Route critical", changes.Route),
-        ("Simulator", simulator.Dialog), ("Review", review.Dialog), ("Docs", docs_tab.Dialog)]
+        ("Power copper", power.Dialog), ("Layout search", search_tab.Dialog), ("Simulator", simulator.Dialog), ("Review", review.Dialog), ("Docs", docs_tab.Dialog)]
 
 
 class Dialog(IronaDialog):

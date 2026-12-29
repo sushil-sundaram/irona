@@ -1,29 +1,29 @@
 """`irona search`: try many placements of a board, route the most promising ones with the usual routers, and rank
 what came out. The project's board is only read; every layout is a full project copy under the output folder."""
 
-import heapq
 import json
 import math
 import os
 import random
 import re
 import shutil
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from irona import kicad_cli
+from irona import kicad_cli, rules
 from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import place, search
 from irona.layout.commands import Findings, _project, _run_script, scene
-from irona.route import commands as route, fanout, select
-from irona.sim import copper, settings as sim_settings
+from irona.route import commands as route, fanout, pours, select
+from irona.sim import copper, current, loop, settings as sim_settings
+from irona.sim.paths import COPPER_OHM_MM, path_ohms, poured_ohms
 
-COPPER_OHM_MM = 1.72e-5
 MARKER = ".irona-search"
 # What the ranking is made of: each measure is compared with Irona's own placement, routed the same way.
-WEIGHTS = {"loop_mm": 0.30, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
+WEIGHTS = {"loop_mm": 0.15, "loop_nh": 0.15, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
            "total_mm": 0.05, "vias": 0.05}
 SWITCH_ROUTED_MM = 14.0  # routed switch-node copper no layout may exceed
 WIDEST_MM = 1.5          # the most a track is widened to meet a voltage-drop limit
@@ -49,91 +49,6 @@ def switch_nets(components: List[dict]) -> List[str]:
 
 def _length(tracks) -> float:
     return sum(math.dist(t["start"], t["end"]) for t in tracks)
-
-
-def path_ohms(board, source: str, load: str) -> Optional[float]:
-    """Resistance of the easiest way through the tracks from pad `source` to pad `load` (REF.PAD), 1 oz copper.
-    Pours and parallel routes are ignored, so the real resistance is no higher. None when the tracks do not join."""
-    pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
-    if source not in pads or load not in pads:
-        return None
-    net = pads[source]["net_name"]
-    tracks = [t for t in board.tracks if t["net_name"] == net]
-    links: Dict[Any, List[Tuple[float, Any]]] = {}
-
-    def join(a, b, ohms: float = 0.0) -> None:
-        links.setdefault(a, []).append((ohms, b))
-        links.setdefault(b, []).append((ohms, a))
-
-    def point(layer, xy):
-        return layer, round(xy[0], 3), round(xy[1], 3)
-
-    ends = [point(t["layer"], t[e]) for t in tracks for e in ("start", "end")]
-    reach: Dict[Any, float] = {}  # half the widest track ending there: copper that overlaps a pad joins it
-    for t in tracks:
-        for e in ("start", "end"):
-            key = point(t["layer"], t[e])
-            reach[key] = max(reach.get(key, 0.0), t["width_mm"] / 2)
-    for via in (v for v in board.vias if v["net_name"] == net):
-        hole = ("via", via["at"])
-        for layer in via["copper_layers"]:
-            join(hole, point(layer, via["at"]))
-            ends.append(point(layer, via["at"]))
-    for via in (v for v in board.vias if v["net_name"] == net):  # an end anywhere on a via's copper joins it
-        for end in set(ends):
-            if end[0] in via["copper_layers"] and math.dist(end[1:], via["at"]) <= via["size"] / 2:
-                join(("via", via["at"]), end)
-    loose = sorted(reach)
-    for i, a in enumerate(loose):  # as do two ends whose copper overlaps
-        for b in loose[i + 1:]:
-            if a[0] == b[0] and math.dist(a[1:], b[1:]) <= min(reach[a], reach[b]):
-                join(a, b)
-    for t in tracks:  # a track may be joined part way along, so cut it at every end that lies on it
-        (ax, ay), (bx, by) = t["start"], t["end"]
-        length = math.dist(t["start"], t["end"])
-        cuts = [(0.0, point(t["layer"], t["start"])), (length, point(t["layer"], t["end"]))]
-        for end in ends:
-            layer, x, y = end
-            along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (length or 1.0)
-            if layer == t["layer"] and 0 < along < length \
-                    and abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / length <= t["width_mm"] / 2:
-                cuts.append((along, end))
-        for name, pad in pads.items():  # a track may also run across a pad without ending in it
-            if pad["net_name"] == net and t["layer"] in pad["copper_layers"]:
-                x0, y0, x1, y1 = pad["box"]
-                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-                f = max(0.0, min(1.0, ((cx - ax) * (bx - ax) + (cy - ay) * (by - ay)) / (length * length or 1.0)))
-                x, y, r = ax + f * (bx - ax), ay + f * (by - ay), t["width_mm"] / 2
-                if x0 - r <= x <= x1 + r and y0 - r <= y <= y1 + r:
-                    node = point(t["layer"], (x, y))
-                    cuts.append((f * length, node))
-                    join(("pad", name), node)
-        cuts.sort(key=lambda c: c[0])
-        for (d0, a), (d1, b) in zip(cuts, cuts[1:]):
-            join(a, b, COPPER_OHM_MM * (d1 - d0) / (t["width_mm"] * copper.COPPER_MM))
-    for name, pad in pads.items():
-        if pad["net_name"] == net:
-            x0, y0, x1, y1 = pad["box"]
-            for end in ends:
-                r = reach.get(end, 0.0)
-                if end[0] in pad["copper_layers"] and x0 - r <= end[1] <= x1 + r and y0 - r <= end[2] <= y1 + r:
-                    join(("pad", name), end)
-
-    best = {("pad", source): 0.0}
-    queue = [(0.0, 0, ("pad", source))]
-    count = 0
-    while queue:
-        ohms, _, node = heapq.heappop(queue)
-        if node == ("pad", load):
-            return ohms
-        if ohms > best[node]:
-            continue
-        for step, other in links.get(node, []):
-            if ohms + step < best.get(other, math.inf):
-                best[other] = ohms + step
-                count += 1
-                heapq.heappush(queue, (ohms + step, count, other))
-    return None
 
 
 def warming(watts: float, area_mm2: float, convection: float = 15.0) -> float:
@@ -177,10 +92,33 @@ def _loads(project: Path, board) -> List[Dict[str, Any]]:
         return []
 
 
+def _copper(project: Path, board) -> Tuple[float, float, float]:
+    """(allowed temperature rise, outer copper oz, inner copper oz) for the current check."""
+    rs = rules.load(project, layers=len(board.copper_layers))
+    return (select.load_settings(project)["temp_rise_c"], float(rs.copper_oz),
+            float(rs.config.get("inner_copper_oz", current.INNER_OZ)))
+
+
+def widths_for_current(project: Path, board, loads: List[Dict[str, Any]]) -> Dict[str, float]:
+    """net -> the track width its load current needs, up to the widest a track is made here."""
+    rise, oz, _ = _copper(project, board)
+    pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
+    out: Dict[str, float] = {}
+    for load in loads:
+        net = pads[load["from"]]["net_name"]
+        width = min(WIDEST_MM, math.ceil(select.width_for(load["current_a"], rise, oz) * 20) / 20)
+        out[net] = max(out.get(net, 0.0), width)
+    return out
+
+
 def _widen(folder: Path, pcb: Path) -> None:
-    """Gives the copy's nets their drop-limit widths, as net classes in its project file, before it is routed."""
+    """Gives the copy's nets the widths their drop limits and currents need, as net classes in its project file,
+    before it is routed."""
     board = Board(pcb)
-    need = widths_for_drop(board, _loads(folder, board))
+    loads = _loads(folder, board)
+    need = widths_for_drop(board, loads)
+    for net, width in widths_for_current(folder, board, loads).items():
+        need[net] = max(need.get(net, 0.0), width)
     pro = pcb.with_suffix(".kicad_pro")
     data = json.loads(pro.read_text(encoding="utf-8")) if pro.exists() else {}
     nets = data.setdefault("net_settings", {})
@@ -197,17 +135,33 @@ def _widen(folder: Path, pcb: Path) -> None:
     pro.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def load_ohms(project: Path, board, load: Dict[str, Any]) -> Optional[float]:
+    """The resistance of one current path: through its tracks, else through the pour that carries it."""
+    ohms = path_ohms(board, load["from"], load["to"])
+    if ohms is None and any(z["filled"] for z in board.zones):
+        rise, oz, _ = _copper(project, board)
+        width = select.width_for(load["current_a"], rise, oz)
+        ohms = poured_ohms(board, load["from"], load["to"], width)
+    return ohms
+
+
 def over(project: Path, pcb: Path, switch_mm: float, converter_mm: float) -> List[str]:
     """The hard limits a routed layout breaks, in words; empty when it meets them all."""
     board = Board(pcb)
     out = []
     for load in _loads(project, board):
-        ohms = path_ohms(board, load["from"], load["to"])
+        ohms = load_ohms(project, board, load)
         drop = None if ohms is None else ohms * load["current_a"] * 1000
         if drop is None:
             out.append(f"drop {load['from']}-{load['to']} unknown")
         elif drop > load["max_drop_mv"]:
             out.append(f"drop {load['from']}-{load['to']} {drop:.0f} > {load['max_drop_mv']:g} mV")
+    loads = _loads(project, board)
+    if loads:
+        rise, outer, inner = _copper(project, board)
+        for f in current.check(board, loads, rise, outer, inner)[0]:
+            if f["bucket"] == "your_call":
+                out.append(f"current on {f['ref']} ({f['code'][len('CURRENT_'):].lower().replace('_', ' ')})")
     if switch_mm > SWITCH_ROUTED_MM:
         out.append(f"switch node {switch_mm:g} > {SWITCH_ROUTED_MM:g} mm")
     if converter_mm > 0.05:
@@ -226,11 +180,12 @@ def measure(project: Path, pcb: Path, data: Dict[str, Any], critical: List[str],
         loads = sim_settings.load(project, board)["loads"]
     except (MissingInput, sim_settings.SettingsError):
         loads = []
-    drops = [(path_ohms(board, x["from"], x["to"]), x["current_a"]) for x in loads]
+    drops = [(load_ohms(project, board, x), x["current_a"]) for x in loads]
     # all of them or none: a worst case taken over only some paths would flatter the layout
     drop = max(r * amps * 1000 for r, amps in drops) if drops and all(r is not None for r, _ in drops) else None
     switching = switch_nets(data["components"])
-    return {"size_mm": [round(x1 - x0, 1), round(y1 - y0, 1)], "area_mm2": round((x1 - x0) * (y1 - y0), 1),
+    nh = loop.loop_nh(board, hot_loop[0]) if hot_loop else None  # the smallest capacitor is listed first
+    return {"loop_nh": None if nh is None else round(nh, 2), "size_mm": [round(x1 - x0, 1), round(y1 - y0, 1)], "area_mm2": round((x1 - x0) * (y1 - y0), 1),
             "rise_c": None if rise is None else round(rise, 1),
             "loop_mm": round(search.loop_length(items, positions, hot_loop), 2),
             "cap_mm": round(search.cap_length(items, positions, hot_loop), 2),
@@ -285,8 +240,11 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
         pcb = folder / bare.name
         shutil.copy2(placed, pcb)
         _widen(folder, pcb)
+        planes = route.Job(folder).zone_nets  # ground vias are for these, not for the supply pours added next
+        if _loads(folder, Board(pcb)):
+            pours.add(folder, min_width_mm=WIDEST_MM)  # currents no track here can carry; does nothing otherwise
         # ground vias go in first, while there is still room beside every pad; the routers then go round them
-        for name, step in (("ground vias", _ground_vias),
+        for name, step in (("ground vias", lambda f: _ground_vias(f, planes)),
                            ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
                            ("route auto", lambda f: route.route_auto(f, passes=ROUTE_PASSES))):
             _, info = step(folder)
@@ -306,10 +264,10 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
     return result
 
 
-def _ground_vias(folder: Path) -> Tuple[Findings, Dict[str, Any]]:
+def _ground_vias(folder: Path, nets: Optional[set] = None) -> Tuple[Findings, Dict[str, Any]]:
     """Locked vias from the pads of poured nets, before any net is routed."""
     job = route.Job(folder)
-    copper, missed = fanout.fanout(Board(job.copy), job.zone_nets, job.rules)
+    copper, missed = fanout.fanout(Board(job.copy), job.zone_nets if nets is None else nets, job.rules)
     if copper["vias"]:
         job.edit("fanout", lock=True, **copper)
         job.write()
@@ -448,11 +406,11 @@ def rank(results: List[Dict[str, Any]], base: Dict[str, Any]) -> List[Dict[str, 
 
 
 def _report(ranked, current, keep, tried, routed) -> str:
-    head = ("| Layout | Score | Board mm | Power loop mm | Other capacitors mm | Switch node mm | Critical copper mm "
-            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted | Pads joined solid | Limits broken |\n|" + " --- |" * 15)
+    head = ("| Layout | Score | Board mm | Loop nH (est.) | Power loop mm | Other capacitors mm | Switch node mm | Critical copper mm "
+            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted | Pads joined solid | Limits broken |\n|" + " --- |" * 16)
     def row(name, r):
         size = "x".join(f"{v:g}" for v in r["size_mm"]) if "size_mm" in r else None
-        cells = [name, r.get("score"), size, r.get("loop_mm"), r.get("cap_mm"), r.get("switch_mm"),
+        cells = [name, r.get("score"), size, r.get("loop_nh"), r.get("loop_mm"), r.get("cap_mm"), r.get("switch_mm"),
                  r.get("critical_mm"), r.get("drop_mv"), r.get("total_mm"), r.get("vias"), r.get("rise_c"),
                  r.get("errors"), r.get("unrouted"), ", ".join(r.get("solid_pads", [])) or None,
                  "; ".join(r.get("over", [])) or None]
@@ -467,6 +425,11 @@ def _report(ranked, current, keep, tried, routed) -> str:
     weights = ", ".join(f"{k} {v:.0%}" for k, v in WEIGHTS.items())
     return "\n".join(lines + ["", f"Score weights: {weights}.", "",
                               "Open `NN/*.kicad_pcb` for any layout, or `NN/layout.svg` to look at it."]) + "\n"
+
+
+def _progress(text: str) -> None:
+    """One line on standard error for whoever is waiting; standard output carries only findings."""
+    print(f"PROGRESS {text}", file=sys.stderr, flush=True)
 
 
 def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, jobs: int = 0, seed: int = 1,
@@ -510,11 +473,13 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
 
     target, board, sizes = sc, bare, []
     if shrink:
+        _progress("finding the smallest board")
         watts, _ = heat(project, job.board)
         size, sizes = _shrink(project, bare, out, data, sc, first.positions, job.zone_nets, critical, seed, steps, jobs,
                               watts, max_rise)
         board = _resized(bare, sc, *size)
         target = scene(project, board, data)
+    _progress("placing parts")
     with ProcessPoolExecutor(max_workers=jobs) as workers:
         found = _search(workers, target, first.positions, job.zone_nets, critical, pool, seed, steps)
     chosen = [p for _, p in search.pick(found, candidates)]
@@ -522,7 +487,11 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     todo = [(0, first.positions, bare, sc)] + [(i, p, board, target) for i, p in enumerate(chosen, 1)]
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
-        results = list(workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo))
+        results = []
+        _progress(f"routed 0 of {len(todo)} layouts")
+        for r in workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo):
+            results.append(r)
+            _progress(f"routed {len(results)} of {len(todo)} layouts")
 
     base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
     ranked = rank(results, base)

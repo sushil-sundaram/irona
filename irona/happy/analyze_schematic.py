@@ -10275,8 +10275,8 @@ def main():
             "pins": [],
             "recommendation": (
                 "Run with --lifecycle (requires DIGIKEY_CLIENT_ID / "
-                "MOUSER_SEARCH_API_KEY / ELEMENT14_API_KEY env vars; "
-                "LCSC needs no auth) to populate this section. If "
+                "MOUSER_SEARCH_API_KEY / ELEMENT14_API_KEY env vars) "
+                "to populate this section. If "
                 "intentionally skipped, note it explicitly in the report's "
                 "'Not Performed' section."
             ),

@@ -140,6 +140,24 @@ def _find_projects(ws: Workspace, args: Dict[str, Any]):
     return {"root": str(root), "projects": sorted(found)[:200]}
 
 
+def _from_library(function: Callable):
+    from irona import contract, parts
+    try:
+        return {"parts": function(parts), "library_age_days": parts.age_days()}
+    except contract.MissingInput as e:
+        raise ToolError(str(e)) from None
+
+
+def _search_parts(ws: Workspace, args: Dict[str, Any]):
+    return _from_library(lambda parts: parts.search(
+        args["query"].split(), args.get("package"), args.get("min_stock", 0), args.get("basic", False),
+        args.get("attributes"), args.get("limit", 20)))
+
+
+def _get_part(ws: Workspace, args: Dict[str, Any]):
+    return _from_library(lambda parts: parts.get(args["number"]))
+
+
 # --------------------------------------------------------------------------- registry
 _PROJECT_PROP = {"project": {"type": "string",
                              "description": "Path to the KiCad project folder (or a file in it). "
@@ -207,6 +225,25 @@ TOOLS: List[Dict[str, Any]] = [
                                                          "description": "Reference -> dissipated power in watts"},
                                  "ambient_temp_c": {"type": "number"}}),
         "run": _simulate,
+    },
+    {
+        "name": "search_parts",
+        "description": "Search the local JLCPCB/LCSC parts library. Every word of `query` must appear in the part "
+                       "number, description, package, maker or category. Basic parts come first. Stock and prices "
+                       "are as old as `library_age_days`.",
+        "input_schema": _schema({"query": {"type": "string"}, "package": {"type": "string"},
+                                 "min_stock": {"type": "integer"}, "basic": {"type": "boolean"},
+                                 "attributes": {"type": "object", "additionalProperties": {"type": "string"},
+                                                "description": "Attribute name -> text its value contains"},
+                                 "limit": {"type": "integer"}}, ["query"]),
+        "run": _search_parts,
+    },
+    {
+        "name": "get_part",
+        "description": "One part from the local library by LCSC number (C12345) or manufacturer part number: "
+                       "datasheet link, attributes, price breaks, stock.",
+        "input_schema": _schema({"number": {"type": "string"}}, ["number"]),
+        "run": _get_part,
     },
     {
         "name": "find_projects",

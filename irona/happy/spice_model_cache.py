@@ -136,7 +136,7 @@ def cache_model(cache_dir, mpn, subckt, specs, source, component_type):
         mpn: Manufacturer part number
         subckt: The .subckt string content
         specs: Specs dict used to generate the model
-        source: Source tier ("lookup", "api:digikey", "api:lcsc", "ai")
+        source: Source tier ("lookup", "api:digikey", "ai")
         component_type: "opamp", "ldo", "comparator", "vref"
     """
     cache_dir = Path(cache_dir)
@@ -215,7 +215,7 @@ def get_model_for_part(mpn, component_type=None, context=None):
 
     Resolution order:
         1. Project cache — previously resolved models (instant)
-        2. Distributor API parametric data — LCSC, DigiKey, element14, Mouser
+        2. Distributor API parametric data — DigiKey, element14, Mouser
         3. Structured datasheet extraction — from datasheets/extracted/ cache
         4. Heuristic PDF regex extraction — from datasheets/ PDFs
         5. Built-in lookup table — ~100 common parts with verified specs
@@ -232,7 +232,7 @@ def get_model_for_part(mpn, component_type=None, context=None):
 
     Returns:
         (subckt_string, source_note, specs_or_None)
-        source_note examples: "cache:LM358", "api:lcsc", "datasheet:LM358",
+        source_note examples: "cache:LM358", "api:digikey", "datasheet:LM358",
                               "lookup:LM358", "ideal"
     """
     if not mpn or len(mpn) < 2:

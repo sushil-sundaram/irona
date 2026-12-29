@@ -23,6 +23,12 @@ def home() -> Path:
     return Path(os.environ.get("IRONA_HOME") or Path.home() / ".local" / "share" / "irona")
 
 
+def env() -> dict:
+    """The environment for the routers' Python: without the caller's own PYTHONPATH and PYTHONHOME, which KiCad
+    sets for its bundled Python and which would load packages built for another version."""
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+
+
 def _need(path: Path, what: str, flag: str = "") -> Path:
     if not path.exists():
         raise MissingInput(f"{what} is not installed: run `irona route install{flag}`")
@@ -46,10 +52,23 @@ def freerouting_jar() -> Path:
 
 
 def java() -> str:
-    found = shutil.which("java")
+    """The runtime `irona route install` put beside the routers, else the system's."""
+    own = sorted((home() / "venv").glob("lib/python*/site-packages/jdk4py/java-runtime/bin/java"))
+    found = str(own[-1]) if own else shutil.which("java")
     if not found:
-        raise MissingInput("java not found: install a Java runtime (25 or newer) to run Freerouting")
+        raise MissingInput("java not found: run `irona route install`")
     return found
+
+
+def missing() -> List[str]:
+    """What routing a whole board still needs, in words; empty when it is all there."""
+    out = []
+    for need in (python, krt_script, freerouting_jar, java):
+        try:
+            need()
+        except MissingInput as e:
+            out.append(str(e))
+    return out
 
 
 def orthoroute_main() -> Path:
@@ -83,8 +102,10 @@ def _pip(packages: List[str]) -> None:
     if shutil.which("uv"):
         cmd = ["uv", "pip", "install", "-q", "--python", exe]
     else:
+        if subprocess.run([exe, "-c", "import pip"], capture_output=True, env=env()).returncode != 0:
+            subprocess.run([exe, "-m", "ensurepip"], capture_output=True, env=env())  # uv venvs come without pip
         cmd = [exe, "-m", "pip", "install", "-q"]
-    r = subprocess.run(cmd + packages, capture_output=True, text=True)
+    r = subprocess.run(cmd + packages, capture_output=True, text=True, env=env())
     if r.returncode != 0:
         raise MissingInput(f"could not install {', '.join(packages)}: {r.stderr.strip()[-400:]}")
 
@@ -106,6 +127,8 @@ def install(orthoroute: bool = False) -> List[str]:
                      _krt_dir() / "rust_router" / "grid_router.so")
     _pip(krt["packages"])
     done.append("KiCadRoutingTools " + krt["version"])
+    _pip(pins["java"]["packages"])
+    done.append("Java runtime")
 
     if orthoroute:
         pin = pins["orthoroute"]
