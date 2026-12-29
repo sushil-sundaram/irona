@@ -1,0 +1,2 @@
+packs = ["pcbpower-india-standard","ipc2221-class2","cispr32-class-b"]
+copper_oz = 2

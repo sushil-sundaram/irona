@@ -1,0 +1,78 @@
+# Read by `irona sim current` and `irona sim dc`. 10 A per motor phase; the supply is given the same as a limit.
+ambient_c = 25.0
+convection_w_m2k = 15.0
+
+[[load]]
+from = "J1.1"
+to = "Q1.5"
+current_a = 10.0
+
+[[load]]
+from = "Q1.1"
+to = "J2.1"
+current_a = 10.0
+
+[[load]]
+from = "Q1.1"
+to = "Q2.5"
+current_a = 10.0
+
+[[load]]
+from = "Q2.1"
+to = "R10.1"
+current_a = 10.0
+
+[[load]]
+from = "R10.2"
+to = "J1.2"
+current_a = 10.0
+
+[[load]]
+from = "J1.1"
+to = "Q3.5"
+current_a = 10.0
+
+[[load]]
+from = "Q3.1"
+to = "J2.2"
+current_a = 10.0
+
+[[load]]
+from = "Q3.1"
+to = "Q4.5"
+current_a = 10.0
+
+[[load]]
+from = "Q4.1"
+to = "R11.1"
+current_a = 10.0
+
+[[load]]
+from = "R11.2"
+to = "J1.2"
+current_a = 10.0
+
+[[load]]
+from = "J1.1"
+to = "Q5.5"
+current_a = 10.0
+
+[[load]]
+from = "Q5.1"
+to = "J2.3"
+current_a = 10.0
+
+[[load]]
+from = "Q5.1"
+to = "Q6.5"
+current_a = 10.0
+
+[[load]]
+from = "Q6.1"
+to = "R12.1"
+current_a = 10.0
+
+[[load]]
+from = "R12.2"
+to = "J1.2"
+current_a = 10.0

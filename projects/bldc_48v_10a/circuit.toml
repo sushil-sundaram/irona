@@ -1,0 +1,784 @@
+# Written by make_circuit.py. Three-phase BLDC controller, 48 V / 10 A. See
+# docs/superpowers/specs/2026-12-29-bldc-controller-design.md.
+schema = 1
+power = ["VBUS", "GND", "+5V"]
+
+[symbol.drv8353s]
+pins = [{ number = "1", name = "CPL", side = "left" }, { number = "2", name = "CPH", side = "left" }, { number = "3", name = "VM", side = "left" }, { number = "4", name = "VDRAIN", side = "left" }, { number = "5", name = "VCP", side = "left" }, { number = "6", name = "GHA", side = "left" }, { number = "7", name = "SHA", side = "left" }, { number = "8", name = "GLA", side = "left" }, { number = "9", name = "SPA", side = "left" }, { number = "10", name = "SNA", side = "left" }, { number = "11", name = "SNB", side = "left" }, { number = "12", name = "SPB", side = "left" }, { number = "13", name = "GLB", side = "left" }, { number = "14", name = "SHB", side = "left" }, { number = "15", name = "GHB", side = "left" }, { number = "16", name = "GHC", side = "left" }, { number = "17", name = "SHC", side = "left" }, { number = "18", name = "GLC", side = "left" }, { number = "19", name = "SPC", side = "left" }, { number = "20", name = "SNC", side = "left" }, { number = "21", name = "SOC", side = "right" }, { number = "22", name = "SOB", side = "right" }, { number = "23", name = "SOA", side = "right" }, { number = "24", name = "VREF", side = "right" }, { number = "25", name = "AGND", side = "right" }, { number = "26", name = "nFAULT", side = "right" }, { number = "27", name = "SDO", side = "right" }, { number = "28", name = "SDI", side = "right" }, { number = "29", name = "SCLK", side = "right" }, { number = "30", name = "nSCS", side = "right" }, { number = "31", name = "ENABLE", side = "right" }, { number = "32", name = "INHA", side = "right" }, { number = "33", name = "INLA", side = "right" }, { number = "34", name = "INHB", side = "right" }, { number = "35", name = "INLB", side = "right" }, { number = "36", name = "INHC", side = "right" }, { number = "37", name = "INLC", side = "right" }, { number = "38", name = "DVDD", side = "right" }, { number = "39", name = "GND", side = "right" }, { number = "40", name = "VGLS", side = "right" }, { number = "41", name = "PAD", side = "right" }]
+
+[[part]]
+ref = "J1"
+symbol = "Connector_Generic:Conn_01x02"
+value = "48V_In"
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "D1"
+symbol = "Device:D_TVS"
+value = "SMCJ60A"
+footprint = "Diode_SMD:D_SMC"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+fields = { MPN = "SMCJ60A", Manufacturer = "Vishay" }
+
+[[part]]
+ref = "C1"
+symbol = "Device:C_Polarized"
+value = "220uF/100V low ESR"
+footprint = "Capacitor_SMD:CP_Elec_16x22"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C2"
+symbol = "Device:C_Polarized"
+value = "220uF/100V low ESR"
+footprint = "Capacitor_SMD:CP_Elec_16x22"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C3"
+symbol = "Device:C_Polarized"
+value = "220uF/100V low ESR"
+footprint = "Capacitor_SMD:CP_Elec_16x22"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "U1"
+symbol = "Regulator_Switching:LM5164DDA"
+value = "LM5164"
+footprint = "Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.1mm_ThermalVias"
+sheet = "power"
+pins = { 1 = "GND", 2 = "VBUS", 3 = "VBUS", 4 = "BUCK_RON", 5 = "BUCK_FB", 6 = "NC", 7 = "BUCK_BST", 8 = "BUCK_SW", 9 = "GND" }
+fields = { MPN = "LM5164DDAR", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/lm5164.pdf" }
+
+[[part]]
+ref = "C4"
+symbol = "Device:C"
+value = "2.2uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "power"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C5"
+symbol = "Device:C"
+value = "2.2nF/50V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_BST", 2 = "BUCK_SW" }
+
+[[part]]
+ref = "L1"
+symbol = "Device:L"
+value = "47uH >=1.5A"
+footprint = "Inductor_SMD:L_Bourns_SRR1260"
+sheet = "power"
+pins = { 1 = "BUCK_SW", 2 = "+5V" }
+
+[[part]]
+ref = "R1"
+symbol = "Device:R"
+value = "41.2k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_RON", 2 = "GND" }
+
+[[part]]
+ref = "R2"
+symbol = "Device:R"
+value = "158k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "+5V", 2 = "BUCK_FB" }
+
+[[part]]
+ref = "R3"
+symbol = "Device:R"
+value = "49.9k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_FB", 2 = "GND" }
+
+[[part]]
+ref = "R4"
+symbol = "Device:R"
+value = "453k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_SW", 2 = "BUCK_RIPPLE" }
+
+[[part]]
+ref = "C6"
+symbol = "Device:C"
+value = "1nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_RIPPLE", 2 = "+5V" }
+
+[[part]]
+ref = "C7"
+symbol = "Device:C"
+value = "180pF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "BUCK_RIPPLE", 2 = "BUCK_FB" }
+
+[[part]]
+ref = "C8"
+symbol = "Device:C"
+value = "22uF/10V"
+footprint = "Capacitor_SMD:C_0805_2012Metric"
+sheet = "power"
+pins = { 1 = "+5V", 2 = "GND" }
+
+[[part]]
+ref = "C9"
+symbol = "Device:C"
+value = "22uF/10V"
+footprint = "Capacitor_SMD:C_0805_2012Metric"
+sheet = "power"
+pins = { 1 = "+5V", 2 = "GND" }
+
+[[part]]
+ref = "U2"
+symbol = "Regulator_Linear:TLV75533PDBV"
+value = "TLV75533"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+sheet = "power"
+pins = { 1 = "+5V", 2 = "GND", 3 = "+5V", 4 = "NC", 5 = "+3V3" }
+fields = { MPN = "TLV75533PDBVR", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/tlv755p.pdf" }
+
+[[part]]
+ref = "C10"
+symbol = "Device:C"
+value = "1uF/16V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "+5V", 2 = "GND" }
+
+[[part]]
+ref = "C11"
+symbol = "Device:C"
+value = "1uF/16V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "power"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "U3"
+symbol = "drv8353s"
+value = "DRV8353S"
+footprint = "Package_DFN_QFN:Texas_RHA0040B_VQFN-40-1EP_6x6mm_P0.5mm_EP4.15x4.15mm_ThermalVias"
+sheet = "driver"
+pins = { 1 = "CPL", 2 = "CPH", 3 = "VBUS", 4 = "VBUS", 5 = "VCP", 6 = "GH_A", 7 = "PHASE_A", 8 = "GL_A", 9 = "SL_A", 10 = "GND", 11 = "GND", 12 = "SL_B", 13 = "GL_B", 14 = "PHASE_B", 15 = "GH_B", 16 = "GH_C", 17 = "PHASE_C", 18 = "GL_C", 19 = "SL_C", 20 = "GND", 21 = "ISENSE_C", 22 = "ISENSE_B", 23 = "ISENSE_A", 24 = "+3V3", 25 = "GND", 26 = "nFAULT", 27 = "DRV_MISO", 28 = "DRV_MOSI", 29 = "DRV_SCK", 30 = "DRV_CS", 31 = "DRV_EN", 32 = "PWM_AH", 33 = "PWM_AL", 34 = "PWM_BH", 35 = "PWM_BL", 36 = "PWM_CH", 37 = "PWM_CL", 38 = "DVDD", 39 = "GND", 40 = "VGLS", 41 = "GND" }
+fields = { MPN = "DRV8353SRTAR", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/drv8353.pdf" }
+
+[[part]]
+ref = "C12"
+symbol = "Device:C"
+value = "47nF/100V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "CPH", 2 = "CPL" }
+
+[[part]]
+ref = "C13"
+symbol = "Device:C"
+value = "1uF/16V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "VCP", 2 = "VBUS" }
+
+[[part]]
+ref = "C14"
+symbol = "Device:C"
+value = "1uF/16V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "VGLS", 2 = "GND" }
+
+[[part]]
+ref = "C15"
+symbol = "Device:C"
+value = "1uF/10V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "DVDD", 2 = "GND" }
+
+[[part]]
+ref = "C16"
+symbol = "Device:C"
+value = "100nF/100V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C17"
+symbol = "Device:C"
+value = "10uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "driver"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C18"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "R5"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "+3V3", 2 = "nFAULT" }
+
+[[part]]
+ref = "R6"
+symbol = "Device:R"
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "+3V3", 2 = "DRV_MISO" }
+
+[[part]]
+ref = "R7"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "driver"
+pins = { 1 = "DRV_EN", 2 = "GND" }
+
+[[part]]
+ref = "Q1"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "PHASE_A", 2 = "PHASE_A", 3 = "PHASE_A", 4 = "GH_A", 5 = "VBUS" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "Q2"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "SL_A", 2 = "SL_A", 3 = "SL_A", 4 = "GL_A", 5 = "PHASE_A" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "R10"
+symbol = "Device:R"
+value = "5mR 1% 3W"
+footprint = "Resistor_SMD:R_2512_6332Metric"
+sheet = "bridge"
+pins = { 1 = "SL_A", 2 = "GND" }
+fields = { MPN = "WSLP25125L000FEA", Manufacturer = "Vishay", Datasheet = "https://www.vishay.com/docs/30122/wslp.pdf" }
+
+[[part]]
+ref = "C20"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C21"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C22"
+symbol = "Device:C"
+value = "100nF/100V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "Q3"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "PHASE_B", 2 = "PHASE_B", 3 = "PHASE_B", 4 = "GH_B", 5 = "VBUS" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "Q4"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "SL_B", 2 = "SL_B", 3 = "SL_B", 4 = "GL_B", 5 = "PHASE_B" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "R11"
+symbol = "Device:R"
+value = "5mR 1% 3W"
+footprint = "Resistor_SMD:R_2512_6332Metric"
+sheet = "bridge"
+pins = { 1 = "SL_B", 2 = "GND" }
+fields = { MPN = "WSLP25125L000FEA", Manufacturer = "Vishay", Datasheet = "https://www.vishay.com/docs/30122/wslp.pdf" }
+
+[[part]]
+ref = "C23"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C24"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C25"
+symbol = "Device:C"
+value = "100nF/100V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "Q5"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "PHASE_C", 2 = "PHASE_C", 3 = "PHASE_C", 4 = "GH_C", 5 = "VBUS" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "Q6"
+symbol = "Transistor_FET:CSD19532Q5B"
+value = "CSD19532Q5B"
+footprint = "Package_TO_SOT_SMD:TDSON-8-1"
+sheet = "bridge"
+pins = { 1 = "SL_C", 2 = "SL_C", 3 = "SL_C", 4 = "GL_C", 5 = "PHASE_C" }
+fields = { MPN = "CSD19532Q5B", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/csd19532q5b.pdf" }
+
+[[part]]
+ref = "R12"
+symbol = "Device:R"
+value = "5mR 1% 3W"
+footprint = "Resistor_SMD:R_2512_6332Metric"
+sheet = "bridge"
+pins = { 1 = "SL_C", 2 = "GND" }
+fields = { MPN = "WSLP25125L000FEA", Manufacturer = "Vishay", Datasheet = "https://www.vishay.com/docs/30122/wslp.pdf" }
+
+[[part]]
+ref = "C26"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C27"
+symbol = "Device:C"
+value = "4.7uF/100V"
+footprint = "Capacitor_SMD:C_1210_3225Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "C28"
+symbol = "Device:C"
+value = "100nF/100V"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "bridge"
+pins = { 1 = "VBUS", 2 = "GND" }
+
+[[part]]
+ref = "J2"
+symbol = "Connector_Generic:Conn_01x03"
+value = "Motor"
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-3-5.08_1x03_P5.08mm_Horizontal"
+sheet = "bridge"
+pins = { 1 = "PHASE_A", 2 = "PHASE_B", 3 = "PHASE_C" }
+
+[[part]]
+ref = "U4"
+symbol = "MCU_ST_STM32G4:STM32G431CBTx"
+value = "STM32G431CBT6"
+footprint = "Package_QFP:LQFP-48_7x7mm_P0.5mm"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "NC", 3 = "NC", 4 = "NC", 5 = "OSC_IN", 6 = "OSC_OUT", 7 = "NRST", 8 = "ISENSE_A", 9 = "ISENSE_B", 10 = "ISENSE_C", 11 = "VBUS_SENSE", 12 = "TEMP_BOARD", 13 = "TEMP_MOTOR", 14 = "DRV_CS", 15 = "NC", 16 = "DRV_EN", 17 = "NC", 18 = "LED", 19 = "GND", 20 = "+3V3", 21 = "+3V3", 22 = "HALL_Z", 23 = "GND", 24 = "+3V3", 25 = "NC", 26 = "nFAULT", 27 = "PWM_AL", 28 = "PWM_BL", 29 = "PWM_CL", 30 = "PWM_AH", 31 = "PWM_BH", 32 = "PWM_CH", 33 = "CAN_RX", 34 = "CAN_TX", 35 = "GND", 36 = "+3V3", 37 = "SWDIO", 38 = "SWCLK", 39 = "I2C_SCL", 40 = "DRV_SCK", 41 = "DRV_MISO", 42 = "DRV_MOSI", 43 = "HALL_A", 44 = "HALL_B", 45 = "BOOT0", 46 = "I2C_SDA", 47 = "GND", 48 = "+3V3" }
+fields = { MPN = "STM32G431CBT6", Manufacturer = "STMicroelectronics", Datasheet = "https://www.st.com/resource/en/datasheet/stm32g431cb.pdf" }
+
+[[part]]
+ref = "C30"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C31"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C32"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C33"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C34"
+symbol = "Device:C"
+value = "4.7uF"
+footprint = "Capacitor_SMD:C_0805_2012Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C35"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C36"
+symbol = "Device:C"
+value = "1uF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "C37"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "NRST", 2 = "GND" }
+
+[[part]]
+ref = "R15"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "BOOT0", 2 = "GND" }
+
+[[part]]
+ref = "Y1"
+symbol = "Device:Crystal_GND24"
+value = "8MHz"
+footprint = "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
+sheet = "mcu"
+pins = { 1 = "OSC_IN", 2 = "GND", 3 = "OSC_OUT", 4 = "GND" }
+
+[[part]]
+ref = "C38"
+symbol = "Device:C"
+value = "12pF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "OSC_IN", 2 = "GND" }
+
+[[part]]
+ref = "C39"
+symbol = "Device:C"
+value = "12pF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "OSC_OUT", 2 = "GND" }
+
+[[part]]
+ref = "R16"
+symbol = "Device:R"
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "LED", 2 = "LED_A" }
+
+[[part]]
+ref = "D2"
+symbol = "Device:LED"
+value = "Status"
+footprint = "LED_SMD:LED_0603_1608Metric"
+sheet = "mcu"
+pins = { 1 = "GND", 2 = "LED_A" }
+
+[[part]]
+ref = "J3"
+symbol = "Connector_Generic:Conn_01x05"
+value = "SWD"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical"
+sheet = "mcu"
+pins = { 1 = "+3V3", 2 = "SWDIO", 3 = "SWCLK", 4 = "NRST", 5 = "GND" }
+
+[[part]]
+ref = "R20"
+symbol = "Device:R"
+value = "200k 1%"
+footprint = "Resistor_SMD:R_0805_2012Metric"
+sheet = "sensors"
+pins = { 1 = "VBUS", 2 = "VBUS_SENSE" }
+
+[[part]]
+ref = "R21"
+symbol = "Device:R"
+value = "10k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "VBUS_SENSE", 2 = "GND" }
+
+[[part]]
+ref = "C40"
+symbol = "Device:C"
+value = "1nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "VBUS_SENSE", 2 = "GND" }
+
+[[part]]
+ref = "R22"
+symbol = "Device:R"
+value = "10k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "TEMP_BOARD" }
+
+[[part]]
+ref = "TH1"
+symbol = "Device:Thermistor_NTC"
+value = "10k NTC"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "TEMP_BOARD", 2 = "GND" }
+fields = { MPN = "NTCS0603E3103FMT", Manufacturer = "Vishay" }
+
+[[part]]
+ref = "C41"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "TEMP_BOARD", 2 = "GND" }
+
+[[part]]
+ref = "R23"
+symbol = "Device:R"
+value = "10k 1%"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "TEMP_MOTOR" }
+
+[[part]]
+ref = "C42"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "TEMP_MOTOR", 2 = "GND" }
+
+[[part]]
+ref = "J4"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Motor_NTC"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+sheet = "sensors"
+pins = { 1 = "TEMP_MOTOR", 2 = "GND" }
+
+[[part]]
+ref = "U5"
+symbol = "Sensor_Humidity:SHT4x"
+value = "SHT40"
+footprint = "Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad"
+sheet = "sensors"
+pins = { 1 = "I2C_SDA", 2 = "I2C_SCL", 3 = "+3V3", 4 = "GND" }
+fields = { MPN = "SHT40-AD1B", Manufacturer = "Sensirion", Datasheet = "https://sensirion.com/resource/datasheet/sht4x" }
+
+[[part]]
+ref = "C43"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "R24"
+symbol = "Device:R"
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "I2C_SDA" }
+
+[[part]]
+ref = "R25"
+symbol = "Device:R"
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "I2C_SCL" }
+
+[[part]]
+ref = "J5"
+symbol = "Connector_Generic:Conn_01x05"
+value = "Hall"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical"
+sheet = "sensors"
+pins = { 1 = "+5V", 2 = "HALL_IN_A", 3 = "HALL_IN_B", 4 = "HALL_IN_Z", 5 = "GND" }
+
+[[part]]
+ref = "R26"
+symbol = "Device:R"
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_IN_A", 2 = "HALL_A" }
+
+[[part]]
+ref = "R29"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "HALL_A" }
+
+[[part]]
+ref = "C44"
+symbol = "Device:C"
+value = "1nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_A", 2 = "GND" }
+
+[[part]]
+ref = "R27"
+symbol = "Device:R"
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_IN_B", 2 = "HALL_B" }
+
+[[part]]
+ref = "R30"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "HALL_B" }
+
+[[part]]
+ref = "C45"
+symbol = "Device:C"
+value = "1nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_B", 2 = "GND" }
+
+[[part]]
+ref = "R28"
+symbol = "Device:R"
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_IN_Z", 2 = "HALL_Z" }
+
+[[part]]
+ref = "R31"
+symbol = "Device:R"
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "+3V3", 2 = "HALL_Z" }
+
+[[part]]
+ref = "C46"
+symbol = "Device:C"
+value = "1nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "sensors"
+pins = { 1 = "HALL_Z", 2 = "GND" }
+
+[[part]]
+ref = "U6"
+symbol = "Interface_CAN_LIN:TJA1051T-3"
+value = "TCAN1051HGV"
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+sheet = "can"
+pins = { 1 = "CAN_TX", 2 = "GND", 3 = "+5V", 4 = "CAN_RX", 5 = "+3V3", 6 = "CANL", 7 = "CANH", 8 = "GND" }
+fields = { MPN = "TCAN1051HGVDR", Manufacturer = "Texas Instruments", Datasheet = "https://www.ti.com/lit/ds/symlink/tcan1051hgv-q1.pdf" }
+
+[[part]]
+ref = "C50"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "can"
+pins = { 1 = "+5V", 2 = "GND" }
+
+[[part]]
+ref = "C51"
+symbol = "Device:C"
+value = "100nF"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+sheet = "can"
+pins = { 1 = "+3V3", 2 = "GND" }
+
+[[part]]
+ref = "J6"
+symbol = "Connector_Generic:Conn_01x03"
+value = "CAN"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+sheet = "can"
+pins = { 1 = "CANH", 2 = "CANL", 3 = "GND" }
+
+[[part]]
+ref = "JP1"
+symbol = "Connector_Generic:Conn_01x02"
+value = "CAN_Term"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+sheet = "can"
+pins = { 1 = "CANH", 2 = "CAN_TERM" }
+
+[[part]]
+ref = "R32"
+symbol = "Device:R"
+value = "120R"
+footprint = "Resistor_SMD:R_1206_3216Metric"
+sheet = "can"
+pins = { 1 = "CAN_TERM", 2 = "CANL" }
