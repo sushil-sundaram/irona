@@ -1,7 +1,10 @@
 import gzip
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +25,19 @@ BOARD = """(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
   (pad "2" thru_hole circle (at 1 0) (size 1 1) (drill 0.6) (layers "*.Cu") (net "GND")))
  (gr_rect (start 0 0) (end 30 20) (layer "Edge.Cuts"))
 %s)"""
+
+
+class RouterEnv(unittest.TestCase):
+    def test_callers_python_settings_do_not_reach_the_routers(self):
+        """KiCad's Flatpak sets PYTHONPATH to its own packages, which the routers' Python cannot import."""
+        with tempfile.TemporaryDirectory() as other:
+            (Path(other) / "numpy.py").write_text("raise ImportError('built for another Python')")
+            with mock.patch.dict(os.environ, {"PYTHONPATH": other, "PYTHONHOME": other, "KEPT": "1"}):
+                r = subprocess.run([sys.executable, "-c",
+                                    "import os, sys; "
+                                    "print(sys.argv[1] in sys.path, os.environ['KEPT'])", other],
+                                   env=tools.env(), capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "False 1"), r.stderr)
 
 
 class Tmp(unittest.TestCase):
