@@ -15,9 +15,32 @@ TOUCH_MM = 0.01
 
 def series_tracks(board, source: str, load: str) -> List[Dict[str, Any]]:
     """The tracks every route from pad `source` to pad `load` (REF.PAD) runs through."""
+    net, tracks, edges, start, goal = _graph(board, source, load)
+    if not tracks or not _reaches(edges, start, goal):  # joined some way not modelled here: claim nothing
+        return []
+    pads = [p for p in board.pads if p["net_name"] == net]
+    return [dict(t, exposed_mm=_exposed(t, pads, tracks)) for i, t in enumerate(tracks)
+            if not _reaches(edges, start, goal, without=i)]
+
+
+def series_vias(board, source: str, load: str) -> List[Dict[str, Any]]:
+    """The vias every route from pad `source` to pad `load` runs through: each carries the whole current alone."""
+    net, _, edges, start, goal = _graph(board, source, load)
+    if net is None or not _reaches(edges, start, goal):
+        return []
+    found = []
+    for i, v in enumerate(v for v in board.vias if v["net_name"] == net):
+        _, _, edges, start, goal = _graph(board, source, load, without_via=i)
+        if not _reaches(edges, start, goal):
+            found.append(v)
+    return found
+
+
+def _graph(board, source: str, load: str, without_via: int = -1):
+    """(net, its tracks, one edge per track between joined copper, the source's node, the load's node)."""
     pads = [p for p in board.pads if f"{p['fp_ref']}.{p['num']}" in (source, load)]
     if not pads:
-        return []
+        return None, [], [], None, None
     net = pads[0]["net_name"]
     parent: Dict[Any, Any] = {}
 
@@ -36,7 +59,7 @@ def series_tracks(board, source: str, load: str) -> List[Dict[str, Any]]:
         for end in ("start", "end"):
             points.append((t["layer"], t[end][0], t[end][1], ("end", n, end)))
     for n, v in enumerate(v for v in board.vias if v["net_name"] == net):
-        for layer in v["copper_layers"]:
+        for layer in v["copper_layers"] if n != without_via else ():
             points.append((layer, v["at"][0], v["at"][1], ("via", n)))
     seen: Dict[Any, Any] = {}
     for layer, x, y, node in points:
@@ -58,27 +81,23 @@ def series_tracks(board, source: str, load: str) -> List[Dict[str, Any]]:
                 join(("pad", f"{p['fp_ref']}.{p['num']}"), ("zone", n))
 
     edges = [(find(("end", n, "start")), find(("end", n, "end"))) for n in range(len(tracks))]
-    start, goal = find(("pad", source)), find(("pad", load))
+    return net, tracks, edges, find(("pad", source)), find(("pad", load))
 
-    def reaches(without: int) -> bool:
-        near: Dict[Any, List[Any]] = {}
-        for i, (a, b) in enumerate(edges):
-            if i != without:
-                near.setdefault(a, []).append(b)
-                near.setdefault(b, []).append(a)
-        todo, done = [start], {start}
-        while todo:
-            node = todo.pop()
-            for other in near.get(node, []):
-                if other not in done:
-                    done.add(other)
-                    todo.append(other)
-        return goal in done
 
-    if not reaches(-1):  # joined some way not modelled here (a track ending mid-way along another): claim nothing
-        return []
-    pads = [p for p in board.pads if p["net_name"] == net]
-    return [dict(t, exposed_mm=_exposed(t, pads, tracks)) for i, t in enumerate(tracks) if not reaches(i)]
+def _reaches(edges, start, goal, without: int = -1) -> bool:
+    near: Dict[Any, List[Any]] = {}
+    for i, (a, b) in enumerate(edges):
+        if i != without:
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+    todo, done = [start], {start}
+    while todo:
+        node = todo.pop()
+        for other in near.get(node, []):
+            if other not in done:
+                done.add(other)
+                todo.append(other)
+    return goal in done
 
 
 def _exposed(track, pads, tracks, step: float = 0.05) -> float:

@@ -1,0 +1,91 @@
+"""`irona sim current`: is the copper on each current path of sim.toml wide enough? No simulator needed.
+
+Only copper that carries a path's whole current is judged: tracks and vias that every route from source to load runs
+through. Zones, parallel tracks and groups of vias share the current in a way not modelled here, so they are not."""
+
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+from irona import rules
+from irona.board import Board
+from irona.contract import MissingInput, finding
+from irona.route import select
+from irona.sim import copper, settings
+from irona.sim.commands import _open
+
+Findings = List[Dict[str, Any]]
+PLATING_MM = 0.020  # via barrel copper: the usual IPC Class 2 average; thinner plating carries less
+INNER_OZ = 0.5      # inner layers of a standard stack-up, unless rules/project.toml says `inner_copper_oz`
+ROUNDING_MM = 0.001
+
+
+def via_current(drill_mm: float, rise_c: float, plating_mm: float = PLATING_MM) -> float:
+    """Current in A that heats one via barrel by `rise_c`, by the IPC-2221 inner-layer formula on its cross-section."""
+    area_mil2 = math.pi * (drill_mm + plating_mm) * plating_mm / 0.0254 ** 2
+    return 0.024 * rise_c ** 0.44 * area_mil2 ** 0.725
+
+
+def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
+          inner_oz: float) -> Tuple[Findings, List[Dict[str, Any]]]:
+    findings: Findings = []
+    rows = []
+    for x in loads:
+        amps, path = x["current_a"], f"{x['from']} -> {x['to']} at {x['current_a']:g} A"
+        tracks = [t for t in copper.series_tracks(board, x["from"], x["to"])
+                  if t["exposed_mm"] >= t["width_mm"] > 0]  # shorter than it is wide: a stub, not a neck
+        vias = copper.series_vias(board, x["from"], x["to"])
+        narrow = []
+        for t in tracks:
+            outer = t["layer"] in ("F.Cu", "B.Cu")
+            need = select.width_for(amps, rise_c, outer_oz if outer else inner_oz, outer)
+            if t["width_mm"] < need - ROUNDING_MM:
+                narrow.append((t["width_mm"] / need, t, need))
+        weak = [v for v in vias if amps > via_current(v["drill"], rise_c)]
+        row = dict(x, series_tracks=len(tracks), narrow_tracks=len(narrow), single_vias=len(vias))
+        if narrow:
+            _, worst, need = min(narrow, key=lambda n: n[0])
+            row.update(narrowest_mm=worst["width_mm"], needed_mm=need)
+            length = sum(t["exposed_mm"] for _, t, _ in narrow)
+            findings.append(finding(
+                x["net"], "CURRENT_TRACK_NARROW", "your_call",
+                f"{path}: {length:.1f} mm of track is too narrow for a {rise_c:g} K rise. The worst is "
+                f"{worst['width_mm']:g} mm on {worst['layer']} and needs {need:.2f} mm: widen it or use a zone.",
+                at=list(worst["start"])))
+        if weak:
+            v = min(weak, key=lambda v: v["drill"])
+            each = via_current(v["drill"], rise_c)
+            findings.append(finding(
+                x["net"], "CURRENT_VIA_SINGLE", "your_call",
+                f"{path}: all of it goes through one {v['drill']:g} mm via, good for about {each:.1f} A at a "
+                f"{rise_c:g} K rise: use at least {math.ceil(amps / each)} vias side by side.", at=list(v["at"])))
+        if not (narrow or weak):
+            if tracks or vias:
+                findings.append(finding(x["net"], "CURRENT_OK", "suggested",
+                                        f"{path}: the tracks and vias that carry all of it are within a "
+                                        f"{rise_c:g} K rise. Zones and parallel copper are not judged."))
+            else:
+                findings.append(finding(x["net"], "CURRENT_NOT_JUDGED", "suggested",
+                                        f"{path}: no single track or via carries all of it (zones, parallel copper "
+                                        f"or no connection), so nothing is judged."))
+        rows.append(row)
+    return findings, rows
+
+
+def run(project_dir: Path) -> Tuple[Findings, Dict[str, Any]]:
+    project_dir, pcb = _open(project_dir)
+    board = Board(pcb)
+    try:
+        cfg = settings.load(project_dir, board)
+        rise_c = select.load_settings(project_dir)["temp_rise_c"]
+        rs = rules.load(project_dir, layers=len(board.copper_layers))
+    except (settings.SettingsError, select.SettingsError) as e:
+        return [finding("", "SIM_SETTINGS_INVALID", "your_call", p) for p in e.problems], {}
+    except rules.PackError as e:
+        raise MissingInput(str(e))
+    if not cfg["loads"]:
+        raise MissingInput("sim.toml has no [[load]] entries: list each current path")
+    outer_oz = float(rs.copper_oz)
+    inner_oz = float(rs.config.get("inner_copper_oz", INNER_OZ))
+    findings, rows = check(board, cfg["loads"], rise_c, outer_oz, inner_oz)
+    return findings, {"loads": rows, "temp_rise_c": rise_c, "copper_oz": outer_oz, "inner_copper_oz": inner_oz}
