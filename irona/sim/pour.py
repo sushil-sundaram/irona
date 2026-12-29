@@ -6,15 +6,27 @@ allowance the track check gives to stubs. Parallel
 paths are not added up, so two narrow halves do not count as one wide path."""
 
 import math
-from typing import Optional
+from typing import Any, Dict, List, Optional, Union
+
+End = Union[str, Dict[str, Any]]  # a pad as REF.PAD, or any box with net_name and copper_layers (a via array)
 
 MAX_CELLS = 1_000_000
 
 
-def wide_path(board, source: str, load: str, width_mm: float, layer: str) -> Optional[bool]:
-    """None when this cannot be judged: a pad is not on `layer`, or the net has no filled zone there."""
+def via_groups(vias) -> List[List[Dict[str, Any]]]:
+    """Vias close enough to share a current: each within three of its diameters of another in the group."""
+    groups: List[List[Dict[str, Any]]] = []
+    for v in vias:
+        near = [g for g in groups
+                if any(math.dist(v["at"], o["at"]) <= 3 * max(v.get("size", 0.6), o.get("size", 0.6)) for o in g)]
+        groups = [g for g in groups if g not in near] + [[v] + [o for g in near for o in g]]
+    return groups
+
+
+def wide_path(board, source: End, load: End, width_mm: float, layer: str) -> Optional[bool]:
+    """None when this cannot be judged: an end is not on `layer`, or the net has no filled zone there."""
     pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
-    ends = [pads.get(source), pads.get(load)]
+    ends = [end if isinstance(end, dict) else pads.get(end) for end in (source, load)]
     if not all(p and layer in p["copper_layers"] for p in ends):
         return None
     net = ends[0]["net_name"]

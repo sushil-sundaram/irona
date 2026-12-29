@@ -24,7 +24,7 @@ def track(x0, x1, width, layer="F.Cu"):
 
 
 def via(x, y=0.0, drill=0.3):
-    return {"at": (x, y), "drill": drill, "net_name": "VM", "copper_layers": ["F.Cu", "B.Cu"]}
+    return {"at": (x, y), "drill": drill, "size": 0.6, "net_name": "VM", "copper_layers": ["F.Cu", "B.Cu"]}
 
 
 def board(tracks, vias=(), load_layers=("F.Cu",), zones=()):
@@ -161,3 +161,27 @@ class TestPours(unittest.TestCase):  # 5 A on 1 oz at 10 K needs about 2.8 mm
     def test_pads_on_different_layers_are_not_judged_as_a_pour(self):
         b = board([], [via(10)], load_layers=("B.Cu",), zones=[pour(-1, -3, 11, 3), pour(9, -3, 21, 3, layer="B.Cu")])
         self.assertNotIn("CURRENT_COPPER_NARROW", codes(check(b)[0]))
+
+
+class TestAcrossLayers(unittest.TestCase):
+    """Source pad on F.Cu, load pad on B.Cu, a pour on each and vias between them. 5 A needs seven 0.3 mm vias."""
+
+    def two_layers(self, count, b_pour=(9, -3, 21, 3)):
+        vias = [via(10 + 0.9 * (i % 3), 0.9 * (i // 3) - 0.9) for i in range(count)]
+        return board([], vias, load_layers=("B.Cu",),
+                     zones=[pour(-1, -3, 13, 3), pour(*b_pour, layer="B.Cu")])
+
+    def test_enough_vias_and_wide_copper_on_both_layers_passes(self):
+        found, rows = check(self.two_layers(7))
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+        self.assertEqual(rows[0]["via_array"], 7)
+
+    def test_too_few_vias_are_flagged_with_the_count_needed(self):
+        found, _ = check(self.two_layers(4))
+        self.assertEqual(codes(found), ["CURRENT_VIAS_FEW"])
+        self.assertIn("4 vias", found[0]["message"])
+        self.assertIn("7", found[0]["message"])
+
+    def test_copper_that_misses_the_vias_is_flagged(self):
+        found, _ = check(self.two_layers(7, b_pour=(16, -3, 21, 3)))
+        self.assertEqual(codes(found), ["CURRENT_COPPER_NARROW"])
