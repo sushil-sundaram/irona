@@ -336,6 +336,11 @@ def cmd_board(args) -> int:
     return contract.run(name, args.project, engine, args.out)
 
 
+def cmd_bench(args) -> int:
+    from irona.bench import commands
+    return commands.main(args)
+
+
 def cmd_route(args) -> int:
     """irona route critical / auto / install."""
     from irona import contract
@@ -350,6 +355,18 @@ def cmd_route(args) -> int:
         return commands.route_auto(args.project, args.router, args.force, args.dry_run)
 
     return contract.run(f"route {args.route_command}", args.project, engine, args.out)
+
+
+def cmd_search(args) -> int:
+    """irona search: many placements, each routed and scored."""
+    from irona import contract
+    from irona.layout import explore
+
+    def engine():
+        return explore.run(args.project, args.candidates, args.pool, args.keep, args.jobs, args.seed, args.steps,
+                           args.dir, args.shrink, args.max_rise)
+
+    return contract.run("search", args.project, engine, args.out)
 
 
 def cmd_versions(args) -> int:
@@ -456,6 +473,22 @@ def main(argv=None) -> int:
     p.add_argument("--mesh", type=float, help="thermal: element size, mm (default 0.5)")
     p.add_argument("--out", help="dc, thermal, emi: write a result file (JSON) here")
     p.set_defaults(func=cmd_sim)
+
+    p = sub.add_parser("search", help="try many placements, route each and rank them; the board is not changed")
+    p.add_argument("project", type=Path)
+    p.add_argument("--candidates", type=int, default=40, help="layouts to route (default 40)")
+    p.add_argument("--pool", type=int, default=0, help="placements to search (default 4 x candidates)")
+    p.add_argument("--keep", type=int, default=5, help="layouts to list in the report (default 5)")
+    p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--steps", type=int, default=6000, help="moves tried per placement (default 6000)")
+    p.add_argument("--shrink", action="store_true",
+                   help="first find the smallest outline that still routes, then search on that")
+    p.add_argument("--max-rise", type=float, default=40.0,
+                   help="--shrink: rough warming above the air not to exceed, from sim.toml's part powers (default 40 °C)")
+    p.add_argument("--dir", type=Path, help="output folder (default PROJECT/irona-out/layout-search)")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("check", help="DRC + ERC")
     p.add_argument("project", type=Path)
@@ -610,6 +643,27 @@ def main(argv=None) -> int:
     r.add_argument("--orthoroute", action="store_true", help="also OrthoRoute and its GPU libraries")
     r.add_argument("--out", help="write the result file here")
     r.set_defaults(func=cmd_route)
+
+    p = sub.add_parser("bench", help="score routed boards, or route and score the PCBWorld benchmark boards")
+    bench = p.add_subparsers(dest="bench_command", required=True)
+    b = bench.add_parser("score", help="score one routed board (needs its .kicad_pro beside it)")
+    b.add_argument("board", help="routed .kicad_pcb")
+    before = b.add_mutually_exclusive_group(required=True)
+    before.add_argument("--bare", help="the same board with no tracks or vias")
+    before.add_argument("--open-before", type=int, help="open connections on the bare board")
+    b = bench.add_parser("run", help="route benchmark boards with Freerouting and score them")
+    b.add_argument("corpus", help="folder of <NNNN>_<name> boards (tools/bench/README.md)")
+    b.add_argument("--jar", required=True, help="Freerouting jar (the paper uses 2.1.0)")
+    b.add_argument("--out", required=True, help="write results here (JSON)")
+    b.add_argument("--tier", choices=("A", "B", "C"))
+    b.add_argument("--family", choices=("motor", "power", "mcu"))
+    b.add_argument("--names", nargs="+", help="only these boards")
+    b.add_argument("--limit", type=int)
+    b.add_argument("--runs", type=int, default=5)
+    b.add_argument("--keep", help="folder for each board's best routed result")
+    b.add_argument("--jobs", type=int, default=1, help="boards routed at once (timings suffer above 1)")
+    b.add_argument("--timeout", type=int, default=1800, help="seconds per run")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)

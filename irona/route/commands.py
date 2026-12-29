@@ -142,12 +142,16 @@ def _has_tracks(job: Job, count: int) -> Findings:
                     f"The board already has {count} tracks or vias; in a terminal, --force replaces them (a copy is kept).")]
 
 
-def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False,
+                   keep_locked: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+    """`keep_locked` routes around locked copper that is already there instead of refusing the board."""
     try:
         job = Job(project_dir)
     except select.SettingsError as e:
         return _settings_findings(e), {}
     existing = len(job.board.tracks) + len(job.board.vias)
+    if keep_locked and not _unlocked_copper(job.pcb.read_text(encoding="utf-8")):
+        existing = 0
     if existing and not force:
         return _has_tracks(job, existing), {}
     place_file = job.project / "placement.toml"
