@@ -45,6 +45,27 @@ def add_copper(board, spec):
         board.Add(via)
 
 
+def add_pours(board, pours):
+    """Replaces Irona's earlier pours. A higher priority than the board's planes; pads join solid to carry current."""
+    for zone in list(board.Zones()):
+        if zone.GetZoneName().startswith("irona-pour "):
+            board.RemoveNative(zone)
+    top = max([z.GetAssignedPriority() for z in board.Zones()], default=0)
+    for i, p in enumerate(pours):
+        zone = pcbnew.ZONE(board)
+        outline = zone.Outline()
+        outline.NewOutline()
+        for x, y in p["polygon"]:
+            outline.Append(mm(x), mm(y))
+        zone.SetLayer(board.GetLayerID(p["layer"]))
+        zone.SetNet(net(board, p["net"]))
+        zone.SetZoneName(p["name"])
+        zone.SetAssignedPriority(top + 1 + i)
+        zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+        zone.SetLocalClearance(0)  # the net class rule then applies
+        board.Add(zone)
+
+
 def run(spec):
     board = pcbnew.LoadBoard(spec["board"])
     remove, nets = spec.get("remove"), set(spec.get("remove_nets", []))
@@ -55,6 +76,8 @@ def run(spec):
         raise SystemExit("KiCad could not import the Freerouting session file")
 
     add_copper(board, spec)
+    if "pours" in spec:
+        add_pours(board, spec["pours"])
     if len(board.Zones()):
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(spec["out"], board)

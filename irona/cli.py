@@ -319,6 +319,10 @@ def cmd_route(args) -> int:
     def engine():
         if args.route_command == "critical":
             return commands.route_critical(args.project, args.force, args.dry_run)
+        if args.route_command == "pours":
+            from irona.route import pours
+
+            return pours.add(args.project, args.dry_run, args.min_width)
         return commands.route_auto(args.project, args.router, args.force, args.dry_run)
 
     return contract.run(f"route {args.route_command}", args.project, engine, args.out)
@@ -550,6 +554,13 @@ def main(argv=None) -> int:
         if name == "auto":
             r.add_argument("--router", choices=("auto", "freerouting", "orthoroute"), default="auto")
         r.set_defaults(func=cmd_route)
+    r = routes.add_parser("pours", help="add copper pours for the heavy current paths of sim.toml (before routing)")
+    r.add_argument("project", help="project folder")
+    r.add_argument("--dry-run", action="store_true", help="report without writing the board")
+    r.add_argument("--min-width", type=float, default=1.0, metavar="MM",
+                   help="pour only where a path needs more than this (default 1.0 mm)")
+    r.add_argument("--out", help="write the result file here")
+    r.set_defaults(func=cmd_route)
     r = routes.add_parser("install", help="download the pinned routers")
     r.add_argument("--orthoroute", action="store_true", help="also OrthoRoute and its GPU libraries")
     r.add_argument("--out", help="write the result file here")
