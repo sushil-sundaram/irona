@@ -27,6 +27,7 @@ WEIGHTS = {"loop_mm": 0.30, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10,
            "total_mm": 0.05, "vias": 0.05}
 SWITCH_ROUTED_MM = 14.0  # routed switch-node copper no layout may exceed
 WIDEST_MM = 1.5          # the most a track is widened to meet a voltage-drop limit
+ROUTE_PASSES = 100       # Freerouting stops at 20 by default, which leaves STM32 signal lines open
 SPACINGS = (0.0, 0.2, 0.4, 0.8)  # extra room around each part, mm
 
 
@@ -287,7 +288,7 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
         # ground vias go in first, while there is still room beside every pad; the routers then go round them
         for name, step in (("ground vias", _ground_vias),
                            ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
-                           ("route auto", route.route_auto)):
+                           ("route auto", lambda f: route.route_auto(f, passes=ROUTE_PASSES))):
             _, info = step(folder)
             if not info.get("written") and info.get("nets") != []:
                 result["why"] = f"{name} did not write a board"
