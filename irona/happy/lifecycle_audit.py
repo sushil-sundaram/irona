@@ -20,7 +20,6 @@ Environment:
     DIGIKEY_CLIENT_ID, DIGIKEY_CLIENT_SECRET — DigiKey OAuth 2.0
     MOUSER_SEARCH_API_KEY — Mouser API key
     ELEMENT14_API_KEY — element14/Newark API key
-    (LCSC requires no credentials)
 """
 
 import argparse
@@ -308,45 +307,6 @@ def query_lifecycle_mouser(mpn: str) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
-# LCSC (no auth)
-# ---------------------------------------------------------------------------
-
-def query_lifecycle_lcsc(mpn: str) -> dict | None:
-    """Query LCSC for availability and temperature data."""
-    try:
-        url = f"https://jlcsearch.tscircuit.com/api/search?q={urllib.parse.quote(mpn)}&limit=3&full=true"
-        req = urllib.request.Request(url, headers={"User-Agent": "kicad-happy-lifecycle/1.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read())
-    except (urllib.error.URLError, OSError, json.JSONDecodeError):
-        return None
-
-    for comp in data.get("components", []):
-        extra = comp.get("extra", {})
-        comp_mpn = extra.get("mpn", "")
-        if not comp_mpn or not comp_mpn.upper().startswith(mpn.upper()[:6]):
-            continue
-
-        result = {}
-        stock = comp.get("stock", 0)
-        result["in_stock"] = stock > 0
-        result["stock_qty"] = stock
-
-        attrs = extra.get("attributes", {})
-        for k, v in attrs.items():
-            if "operating temperature" in k.lower() and v:
-                temp = _parse_temp_range(v)
-                if temp:
-                    result["temp_min_c"] = temp[0]
-                    result["temp_max_c"] = temp[1]
-                    result["temp_raw"] = v
-                break
-
-        return result
-    return None
-
-
-# ---------------------------------------------------------------------------
 # element14 API
 # ---------------------------------------------------------------------------
 
@@ -464,7 +424,6 @@ def audit_component(mpn: str, sources: list[str], project_dir: str | None = None
 
     # Query distributor APIs
     api_fns = {
-        "lcsc": query_lifecycle_lcsc,
         "digikey": query_lifecycle_digikey,
         "element14": query_lifecycle_element14,
         "mouser": query_lifecycle_mouser,
@@ -519,7 +478,7 @@ def find_alternatives(mpn: str,
     """Search for active alternative parts when a component is EOL/NRND/obsolete.
 
     Checks Mouser's SuggestedReplacement field first, then searches DigiKey
-    and LCSC for parts with similar descriptions.
+    for parts with similar descriptions.
 
     Returns list of alternatives with mpn, manufacturer, source, status.
     """
@@ -598,36 +557,6 @@ def find_alternatives(mpn: str,
                 except (urllib.error.URLError, OSError, json.JSONDecodeError):
                     pass
 
-    # 3. LCSC search for in-stock alternatives
-    if not sources or "lcsc" in sources:
-        base_mpn = re.sub(r'[A-Z]{0,3}$', '', mpn)
-        if len(base_mpn) >= 4:
-            try:
-                time.sleep(delay)
-                url = f"https://jlcsearch.tscircuit.com/api/search?q={urllib.parse.quote(base_mpn)}&limit=5&full=true"
-                req = urllib.request.Request(url, headers={"User-Agent": "kicad-happy-lifecycle/1.0"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    data = json.loads(resp.read())
-                for comp in data.get("components", []):
-                    extra = comp.get("extra", {})
-                    comp_mpn = extra.get("mpn", "")
-                    if not comp_mpn or comp_mpn.upper() in seen_mpns:
-                        continue
-                    stock = comp.get("stock", 0)
-                    if stock > 0:
-                        seen_mpns.add(comp_mpn.upper())
-                        alternatives.append({
-                            "mpn": comp_mpn,
-                            "manufacturer": extra.get("manufacturer", ""),
-                            "source": "lcsc",
-                            "status": "in_stock",
-                            "lcsc_stock": stock,
-                        })
-                        if len(alternatives) >= 5:
-                            break
-            except (urllib.error.URLError, OSError, json.JSONDecodeError):
-                pass
-
     return alternatives[:5]  # Cap at 5 suggestions
 
 
@@ -656,12 +585,6 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
             skipped += 1
             continue
         mpn_map.setdefault(mpn, []).extend(entry.get("references", []))
-
-    # KH-348: LCSC/jlcsearch exposes no lifecycle/obsolescence data — an
-    # LCSC-only audit can only ever return 'unknown'. Flag the capability
-    # gap up front and skip the per-part LC-004 noise (rows are kept for
-    # any temperature data).
-    lcsc_only = bool(sources) and set(sources) == {"lcsc"}
 
     lifecycle_findings = []
     temperature_findings = []
@@ -710,7 +633,7 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
                     finding["alternatives"] = alts
 
         rule_info = _LIFECYCLE_STATUS_RULES.get(status)
-        if rule_info and not (lcsc_only and status == "unknown"):
+        if rule_info:
             rule_id, severity = rule_info
             consensus_split = data.get('consensus_split', False)
             per_source = data.get('per_source_status', {})
@@ -754,17 +677,7 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
             finding['severity'] = 'info'
             finding['confidence'] = 'deterministic'
             finding['evidence_source'] = 'api_lookup'
-            if lcsc_only and status == 'unknown':
-                # LCSC (jlcsearch) carries no lifecycle status field at all —
-                # say so plainly instead of reusing the "active" wording.
-                finding['summary'] = (f"{mpn}: unknown ({len(refs)} ref(s)) — "
-                                      f"LCSC returns no lifecycle status")
-                finding['description'] = (
-                    f"Lifecycle status for {mpn} could not be determined: "
-                    f"LCSC returns no lifecycle status. Use DigiKey, Mouser, "
-                    f"or element14 credentials for a real lifecycle audit.")
-            else:
-                finding['summary'] = f"{mpn}: active ({len(refs)} ref(s))"
+            finding['summary'] = f"{mpn}: active ({len(refs)} ref(s))"
             finding['components'] = sorted(refs)
             finding['nets'] = []
             finding['pins'] = []
@@ -776,24 +689,17 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
         # actually ATTEMPTED, not just the ones that responded — an errored
         # or timed-out source didn't confirm anything, it isn't absent from
         # the count. A response with status=None doesn't count as an active
-        # confirmation either. LCSC carries no lifecycle status field at
-        # all, so it's excluded from the lifecycle source counts entirely
-        # (it's a stock/price source, not a lifecycle source) — its
-        # presence is still called out in the description when relevant.
+        # confirmation either.
         if status == 'active':
-            attempted = [s for s in data.get('attempted', []) if s != 'lcsc']
+            attempted = data.get('attempted', [])
             all_responded = finding.get('sources', {})
-            responded = [s for s in all_responded if s != 'lcsc']
+            responded = list(all_responded)
             per_source = data.get('per_source_status', {})
             active_confirmed = sorted(s for s in responded if per_source.get(s) == 'active')
 
             total_attempted = len(attempted)
             n_responded = len(responded)
             if len(active_confirmed) == 1 and n_responded >= 2:
-                stock_note = ''
-                if 'lcsc' in all_responded:
-                    stock_note = (' LCSC also responded but is excluded as a '
-                                  'stock-only source with no lifecycle status.')
                 lifecycle_findings.append({
                     'mpn': mpn,
                     'references': sorted(refs),
@@ -813,7 +719,7 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
                     'description': (
                         f'Component {mpn} ({len(refs)} ref(s)) is confirmed active by only '
                         f'{active_confirmed[0]} ({total_attempted} attempted, '
-                        f'{n_responded} responded lifecycle source(s)).{stock_note}'),
+                        f'{n_responded} responded lifecycle source(s)).'),
                     'components': sorted(refs),
                     'nets': [],
                     'pins': [],
@@ -925,17 +831,7 @@ def audit_bom(analysis_json: dict, project_dir: str | None = None,
         "findings": lifecycle_findings,
         "lifecycle_summary": status_counts,
     }
-    if lcsc_only:
-        result["capability_note"] = (
-            "LCSC (jlcsearch) exposes no lifecycle/obsolescence status — "
-            "every part reads 'unknown' by construction. Use DigiKey, "
-            "Mouser, or element14 credentials for a real lifecycle audit.")
-
     observations = []
-    if lcsc_only:
-        observations.append(
-            "LCSC-only audit: lifecycle status unavailable from this source "
-            "(all statuses 'unknown' by construction)")
     for status_key in ("nrnd", "last_time_buy", "obsolete", "discontinued"):
         count = status_counts.get(status_key, 0)
         if count:
@@ -1024,7 +920,7 @@ def main():
     )
     parser.add_argument(
         "--only",
-        help="Query only specific sources (comma-separated: digikey,mouser,lcsc,element14)",
+        help="Query only specific sources (comma-separated: digikey,mouser,element14)",
     )
     parser.add_argument(
         "--delay", type=float, default=1.0,

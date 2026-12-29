@@ -83,6 +83,7 @@ python3 -m irona drc    PROJECT [--kicad] [--clearance MM] [--drill MM] [--out F
 python3 -m irona erc    PROJECT [--kicad] [--out FILE]
 python3 -m irona rules  build|check|list PROJECT [--dry-run] [--out FILE]
 python3 -m irona circuit export PROJECT [--dry-run] [--force] [--out FILE]
+python3 -m irona ato ATO_PROJECT PROJECT [--build NAME] [--no-build] [--force] [--dry-run]
 python3 -m irona sch build PROJECT [--model FILE] [--dry-run] [--force] [--out FILE]
 python3 -m irona sch sync  PROJECT [--model FILE] [--dry-run] [--out FILE]
 python3 -m irona sch edit  PROJECT set-value|set-footprint REF TEXT [--dry-run] [--out FILE]
@@ -97,6 +98,9 @@ python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dr
 python3 -m irona versions
 python3 -m irona routable PROJECT
 python3 -m irona facts get MPN [FIELD] | facts check PROJECT
+python3 -m irona parts update --url URL                      # make a database the parts library
+python3 -m irona parts search WORD ... [--package P] [--min-stock N] [--basic] [--attr NAME=TEXT]
+python3 -m irona parts get C12345|MPN [--online] | parts datasheet C12345|MPN
 python3 -m irona review PROJECT [--summary | --check NAME] [--stage unplaced|placed|routed]
 python3 -m irona bom    PROJECT [--fab auto|jlcpcb|pcbway|generic] [--dry-run] [--out FILE]
 python3 -m irona spice  PROJECT [--out FILE]                 # needs ngspice
@@ -123,6 +127,16 @@ A review finding you have judged and accept is set aside in `.kicad-happy.json` 
 `components` and `nets` (globs) narrow an entry to the part or net it was judged for. A suppressed finding is still shown, with its reason, and is left out of the error and warning counts; SI/PI and section scores do not change. The SI/PI sections go by `SI-HOTLOOP`, `SI-RETURN`, `IPC-2221`, `IPC-2222`, `IPC-2223` and `IPC-6012`. A full `review` lists under `suppressions` the entries that no longer match anything and those ignored for having no reason.
 
 `bom` writes `irona-out/bom/` in the chosen fab's columns from the schematic, leaving out parts marked "do not populate". Part numbers come from the `LCSC`, `MPN` and `Manufacturer` symbol fields, and parts without one are listed. `spice` solves the dividers, filters, decoupling and similar blocks found in the schematic in ngspice and reports the ones that fail or could not be simulated.
+
+### Parts and datasheet library
+
+`parts update --url URL` copies a JLCPCB/LCSC parts database in the [jlcparts](https://github.com/yaqwsx/jlcparts) SQLite format to `~/.local/share/irona/parts` (or `$IRONA_PARTS`); a local file is given as a `file://` URL. Irona does not come with a source. `search` and `get` then work offline and print the datasheet link with each part. Stock and prices are as old as the database (`library_age_days`). `datasheet` saves one part's PDF under the library folder. The MCP server offers the same library as `search_parts` and `get_part`.
+
+`get --online` also asks DigiKey and Mouser, with your own keys: `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`, and `MOUSER_SEARCH_API_KEY`. Their answers are shown under each supplier's name and are not saved, because Mouser's API terms do not allow storing them.
+
+### Designs written in atopile
+
+[atopile](https://atopile.io) describes a circuit as code. It is a separate install that needs Python 3.14 (`uv tool install atopile --python 3.14`); set `IRONA_ATO` if `ato` is not on PATH. `irona ato ATO_PROJECT PROJECT` runs `ato build` and writes `PROJECT/circuit.json` from the parts and nets of the board atopile wrote, and names its footprint libraries in `PROJECT/fp-lib-table`. `board init`, `place` and `route` then work as for a schematic. There is no KiCad schematic on this path, so the commands that read one (`erc`, `bom`, `spice`, `sch`) do not apply.
 
 ### Changing an approved schematic
 

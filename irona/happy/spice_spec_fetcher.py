@@ -1,8 +1,7 @@
 """
 Fetch component parametric specs from distributor APIs and datasheet PDFs.
 
-Tier 2 (API) and Tier 3 (datasheet) model resolution. Queries LCSC (no auth),
-DigiKey (OAuth), element14 (API key), and Mouser (API key) for opamp-relevant
+Tier 2 (API) and Tier 3 (datasheet) model resolution. Queries DigiKey (OAuth), element14 (API key), and Mouser (API key) for opamp-relevant
 parametric data. Falls back to datasheet PDF extraction when API specs are
 insufficient.
 
@@ -182,52 +181,6 @@ def _extract_specs_from_params(params, param_map):
                         specs[spec_key] = val
                 break
     return specs
-
-
-# ---------------------------------------------------------------------------
-# LCSC / jlcsearch (no auth required)
-# ---------------------------------------------------------------------------
-
-def fetch_specs_lcsc(mpn):
-    """Query LCSC (jlcsearch) for parametric specs. No auth needed.
-
-    Returns:
-        specs dict or None
-    """
-    try:
-        url = f"https://jlcsearch.tscircuit.com/api/search?q={urllib.parse.quote(mpn)}&limit=5&full=true"
-        req = urllib.request.Request(url, headers={"User-Agent": "kicad-happy-spice/1.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read())
-
-        for comp in data.get("components", []):
-            extra = comp.get("extra", {})
-            comp_mpn = extra.get("mpn", "")
-            # Match MPN (case-insensitive prefix)
-            if not comp_mpn or not comp_mpn.upper().startswith(mpn.upper()[:6]):
-                continue
-
-            attrs = extra.get("attributes", {})
-            if not attrs:
-                continue
-
-            params = [(k, v) for k, v in attrs.items()]
-            specs = _extract_specs_from_params(params, _OPAMP_PARAM_MAP)
-
-            # Need at least GBW to be useful for an opamp model
-            if specs.get("gbw_hz"):
-                specs["_source"] = "api:lcsc"
-                return specs
-
-            # Try LDO params
-            specs = _extract_specs_from_params(params, _LDO_PARAM_MAP)
-            if specs.get("dropout_mv") or specs.get("iout_max_ma"):
-                specs["_source"] = "api:lcsc"
-                return specs
-
-    except (urllib.error.URLError, OSError, json.JSONDecodeError, KeyError):
-        pass
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -598,7 +551,7 @@ def fetch_specs_from_extraction(mpn, project_dir):
 def fetch_specs(mpn, component_type=None, project_dir=None):
     """Try all available sources for component specs.
 
-    Order: LCSC (no auth) → DigiKey → element14 → Mouser →
+    Order: DigiKey → element14 → Mouser →
            extraction cache → datasheet PDF regex
 
     Args:
@@ -612,9 +565,8 @@ def fetch_specs(mpn, component_type=None, project_dir=None):
     if not mpn or len(mpn) < 3:
         return None, None
 
-    # Try each API source (LCSC first — no auth required)
+    # Try each API source that has a key
     for fetch_fn, name in [
-        (fetch_specs_lcsc, "lcsc"),
         (fetch_specs_digikey, "digikey"),
         (fetch_specs_element14, "element14"),
         (fetch_specs_mouser, "mouser"),
