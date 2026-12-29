@@ -6,7 +6,9 @@ KiCad only loads when the board sits next to its `.kicad_pro`. Reports are writt
 the project.
 """
 
+import functools
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,6 +51,25 @@ def _run(args: List[str], report: Path) -> Dict[str, Any]:
     return json.loads(report.read_text(encoding="utf-8"))
 
 
+@functools.lru_cache(maxsize=None)
+def _has_refill(cli: Tuple[str, ...]) -> bool:
+    """KiCad 10 can refill zones during DRC; KiCad 9 refuses the whole command when asked to."""
+    proc = subprocess.run([*cli, "pcb", "drc", "--help"], capture_output=True, text=True, timeout=TIMEOUT_S)
+    return "--refill-zones" in proc.stdout + proc.stderr
+
+
+def _refilled(pcb: Path) -> Tuple[Path, bool]:
+    """(a copy of the board with its zones filled by KiCad's Python, False), or (the board itself, True)."""
+    from irona.sim.simcraft import refill
+
+    copy, failed = refill(pcb, scratch_dir("irona-kicad-fill-"))
+    if failed:
+        return pcb, True
+    for extra in pcb.parent.glob("*.kicad_[pd]r[ou]"):  # over what saving the filled copy wrote
+        shutil.copy2(extra, copy.parent / extra.name)
+    return copy, False
+
+
 def _bucket(severity: str) -> str:
     return "your_call" if (severity or "").lower() == "error" else "suggested"
 
@@ -67,14 +88,23 @@ def drc(pcb: Path, refill_zones: bool = True) -> Tuple[List[Dict[str, Any]], Dic
     pcb = Path(pcb).resolve()
     work = scratch_dir("irona-kicad-drc-")
     report = work / "drc.json"
-    args = _cli([pcb.parent, work]) + ["pcb", "drc", "--format", "json", "--units", "mm", "--severity-all",
-                                      "-o", str(report)]
+    cli = _cli([pcb.parent, work])
+    args = cli + ["pcb", "drc", "--format", "json", "--units", "mm", "--severity-all", "-o", str(report)]
+    checked, stale = pcb, False
     if refill_zones:
-        args.append("--refill-zones")
-    data = _run(args + [str(pcb)], report)
+        if _has_refill(tuple(cli)):
+            args.append("--refill-zones")
+        elif "(zone" in pcb.read_text(encoding="utf-8", errors="replace"):
+            checked, stale = _refilled(pcb)
+            args = _cli([checked.parent, work]) + args[len(cli):]
+    data = _run(args + [str(checked)], report)
     findings = [_finding(v, "KICAD_") for v in data.get("violations", [])]
     findings += [_finding(dict(v, type="unconnected_items"), "KICAD_") for v in data.get("unconnected_items", [])]
     findings += [_finding(dict(v, type="schematic_parity"), "KICAD_") for v in data.get("schematic_parity", [])]
+    if stale:
+        findings.insert(0, finding(pcb.name, "KICAD_ZONES_NOT_REFILLED", "suggested",
+                                   "The zones could not be refilled, so the fill saved in the board was checked: "
+                                   "press B in KiCad and save first if you have moved anything."))
     summary = {"kicad_version": data.get("kicad_version"), "violations": len(data.get("violations", [])),
                "unconnected_items": len(data.get("unconnected_items", [])),
                "schematic_parity": len(data.get("schematic_parity", [])),

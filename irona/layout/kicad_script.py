@@ -28,6 +28,18 @@ def area_zone(board, rect):
     return zone
 
 
+def outline(board, rect):
+    x0, y0, x1, y1 = rect
+    for start, end in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        line = pcbnew.PCB_SHAPE(board)
+        line.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        line.SetStart(point(*start))
+        line.SetEnd(point(*end))
+        line.SetLayer(pcbnew.Edge_Cuts)
+        line.SetWidth(mm(0.1))
+        board.Add(line)
+
+
 def init(spec):
     board = pcbnew.CreateEmptyBoard()
     board.SetCopperLayerCount(spec["layers"])
@@ -55,15 +67,7 @@ def init(spec):
             if net:
                 pad.SetNet(nets[net])
 
-    x0, y0, x1, y1 = spec["outline"]
-    for start, end in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
-        line = pcbnew.PCB_SHAPE(board)
-        line.SetShape(pcbnew.SHAPE_T_SEGMENT)
-        line.SetStart(point(*start))
-        line.SetEnd(point(*end))
-        line.SetLayer(pcbnew.Edge_Cuts)
-        line.SetWidth(mm(0.1))
-        board.Add(line)
+    outline(board, spec["outline"])
 
     for zone_spec in spec["zones"]:
         for layer in zone_spec["layers"]:
@@ -88,6 +92,26 @@ def init(spec):
     pcbnew.SaveBoard(spec["out"], board)
 
 
+def resize(spec):
+    """A new rectangular outline, and every copper pour redrawn to it."""
+    board = pcbnew.LoadBoard(spec["board"])
+    for item in list(board.GetDrawings()):
+        if item.GetLayer() == pcbnew.Edge_Cuts:
+            board.RemoveNative(item)
+    outline(board, spec["outline"])
+    x0, y0, x1, y1 = spec["outline"]
+    for zone in board.Zones():
+        if not zone.GetIsRuleArea():
+            shape = zone.Outline()
+            shape.RemoveAllContours()
+            shape.NewOutline()
+            for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+                shape.Append(mm(x), mm(y))
+            zone.UnFill()
+    fill(board)
+    pcbnew.SaveBoard(spec["out"], board)
+
+
 def move(spec):
     board = pcbnew.LoadBoard(spec["board"])
     for fp in board.GetFootprints():
@@ -102,4 +126,4 @@ def move(spec):
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as f:
         spec = json.load(f)
-    {"init": init, "place": move}[spec["mode"]](spec)
+    {"init": init, "place": move, "resize": resize}[spec["mode"]](spec)

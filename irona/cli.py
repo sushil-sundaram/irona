@@ -38,10 +38,10 @@ def _pairs(items: List[str], flag: str) -> Dict[str, float]:
 def cmd_sim(args) -> int:
     from irona.simulation import BoardSimulator
 
-    if args.target[0] in ("dc", "thermal", "emi") and len(args.target) == 2:
+    if args.target[0] in ("dc", "thermal", "emi", "current") and len(args.target) == 2:
         return _sim_engine(args, args.target[0], Path(args.target[1]))
     if len(args.target) != 1:
-        raise SystemExit("usage: irona sim [dc|thermal|emi] PROJECT")
+        raise SystemExit("usage: irona sim [dc|thermal|emi|current] PROJECT")
     if args.quick or args.mesh is not None or args.out:
         raise SystemExit("--quick, --mesh and --out belong to `irona sim dc` and `irona sim thermal`")
     args.project = Path(args.target[0])
@@ -71,7 +71,7 @@ def _sim_engine(args, kind: str, project: Path) -> int:
         raise SystemExit(f"`irona sim {kind}` reads its inputs from sim.toml")
     if args.quick and kind != "thermal":
         raise SystemExit("--quick belongs to `irona sim thermal`")
-    if args.mesh is not None and kind == "dc":
+    if args.mesh is not None and kind in ("dc", "current"):
         raise SystemExit("--mesh belongs to `irona sim thermal` and `irona sim emi`")
 
     def engine():
@@ -79,6 +79,10 @@ def _sim_engine(args, kind: str, project: Path) -> int:
             return commands.run_quick(project)
         if kind == "dc":
             return commands.run_dc(project)
+        if kind == "current":
+            from irona.sim import current
+
+            return current.run(project)
         if kind == "emi":
             from irona.sim import emi
 
@@ -304,6 +308,11 @@ def cmd_board(args) -> int:
     return contract.run(name, args.project, engine, args.out)
 
 
+def cmd_bench(args) -> int:
+    from irona.bench import commands
+    return commands.main(args)
+
+
 def cmd_route(args) -> int:
     """irona route critical / auto / install."""
     from irona import contract
@@ -315,9 +324,25 @@ def cmd_route(args) -> int:
     def engine():
         if args.route_command == "critical":
             return commands.route_critical(args.project, args.force, args.dry_run)
+        if args.route_command == "pours":
+            from irona.route import pours
+
+            return pours.add(args.project, args.dry_run, args.min_width)
         return commands.route_auto(args.project, args.router, args.force, args.dry_run)
 
     return contract.run(f"route {args.route_command}", args.project, engine, args.out)
+
+
+def cmd_search(args) -> int:
+    """irona search: many placements, each routed and scored."""
+    from irona import contract
+    from irona.layout import explore
+
+    def engine():
+        return explore.run(args.project, args.candidates, args.pool, args.keep, args.jobs, args.seed, args.steps,
+                           args.dir, args.shrink, args.max_rise)
+
+    return contract.run("search", args.project, engine, args.out)
 
 
 def cmd_versions(args) -> int:
@@ -412,9 +437,9 @@ def main(argv=None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("sim", help="`sim dc|thermal|emi PROJECT` runs SimCraft (inputs: sim.toml); `sim PROJECT` gives "
-                                   "the quick DC, thermal and impedance estimates")
-    p.add_argument("target", nargs="+", metavar="[dc|thermal|emi] PROJECT")
+    p = sub.add_parser("sim", help="`sim dc|thermal|emi PROJECT` runs SimCraft and `sim current PROJECT` checks copper widths "
+                                   "(inputs: sim.toml); `sim PROJECT` gives the quick DC, thermal and impedance estimates")
+    p.add_argument("target", nargs="+", metavar="[dc|thermal|emi|current] PROJECT")
     p.add_argument("--current", action="append", metavar="NET=AMPS", help="load current on a net (repeatable)")
     p.add_argument("--power", action="append", metavar="REF=WATTS", help="power dissipated by a part (repeatable)")
     p.add_argument("--ambient", type=float, help="ambient temperature, °C (default 25)")
@@ -422,8 +447,24 @@ def main(argv=None) -> int:
     p.add_argument("--check", action="store_true", help="exit 1 if any limit is exceeded")
     p.add_argument("--quick", action="store_true", help="thermal: the lumped estimate instead of SimCraft")
     p.add_argument("--mesh", type=float, help="thermal: element size, mm (default 0.5)")
-    p.add_argument("--out", help="dc, thermal, emi: write a result file (JSON) here")
+    p.add_argument("--out", help="dc, thermal, emi, current: write a result file (JSON) here")
     p.set_defaults(func=cmd_sim)
+
+    p = sub.add_parser("search", help="try many placements, route each and rank them; the board is not changed")
+    p.add_argument("project", type=Path)
+    p.add_argument("--candidates", type=int, default=40, help="layouts to route (default 40)")
+    p.add_argument("--pool", type=int, default=0, help="placements to search (default 4 x candidates)")
+    p.add_argument("--keep", type=int, default=5, help="layouts to list in the report (default 5)")
+    p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--steps", type=int, default=6000, help="moves tried per placement (default 6000)")
+    p.add_argument("--shrink", action="store_true",
+                   help="first find the smallest outline that still routes, then search on that")
+    p.add_argument("--max-rise", type=float, default=40.0,
+                   help="--shrink: rough warming above the air not to exceed, from sim.toml's part powers (default 40 °C)")
+    p.add_argument("--dir", type=Path, help="output folder (default PROJECT/irona-out/layout-search)")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("check", help="DRC + ERC")
     p.add_argument("project", type=Path)
@@ -546,10 +587,38 @@ def main(argv=None) -> int:
         if name == "auto":
             r.add_argument("--router", choices=("auto", "freerouting", "orthoroute"), default="auto")
         r.set_defaults(func=cmd_route)
+    r = routes.add_parser("pours", help="add copper pours for the heavy current paths of sim.toml (before routing)")
+    r.add_argument("project", help="project folder")
+    r.add_argument("--dry-run", action="store_true", help="report without writing the board")
+    r.add_argument("--min-width", type=float, default=1.0, metavar="MM",
+                   help="pour only where a path needs more than this (default 1.0 mm)")
+    r.add_argument("--out", help="write the result file here")
+    r.set_defaults(func=cmd_route)
     r = routes.add_parser("install", help="download the pinned routers")
     r.add_argument("--orthoroute", action="store_true", help="also OrthoRoute and its GPU libraries")
     r.add_argument("--out", help="write the result file here")
     r.set_defaults(func=cmd_route)
+
+    p = sub.add_parser("bench", help="score routed boards, or route and score the PCBWorld benchmark boards")
+    bench = p.add_subparsers(dest="bench_command", required=True)
+    b = bench.add_parser("score", help="score one routed board (needs its .kicad_pro beside it)")
+    b.add_argument("board", help="routed .kicad_pcb")
+    before = b.add_mutually_exclusive_group(required=True)
+    before.add_argument("--bare", help="the same board with no tracks or vias")
+    before.add_argument("--open-before", type=int, help="open connections on the bare board")
+    b = bench.add_parser("run", help="route benchmark boards with Freerouting and score them")
+    b.add_argument("corpus", help="folder of <NNNN>_<name> boards (tools/bench/README.md)")
+    b.add_argument("--jar", required=True, help="Freerouting jar (the paper uses 2.1.0)")
+    b.add_argument("--out", required=True, help="write results here (JSON)")
+    b.add_argument("--tier", choices=("A", "B", "C"))
+    b.add_argument("--family", choices=("motor", "power", "mcu"))
+    b.add_argument("--names", nargs="+", help="only these boards")
+    b.add_argument("--limit", type=int)
+    b.add_argument("--runs", type=int, default=5)
+    b.add_argument("--keep", help="folder for each board's best routed result")
+    b.add_argument("--jobs", type=int, default=1, help="boards routed at once (timings suffer above 1)")
+    b.add_argument("--timeout", type=int, default=1800, help="seconds per run")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("versions", help="versions of KiCad, KiBot, SimCraft, ngspice, Java, Freerouting and Irona")
     p.set_defaults(func=cmd_versions)
