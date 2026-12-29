@@ -7,7 +7,7 @@ here, so they are not."""
 
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from irona import rules
 from irona.board import Board
@@ -28,6 +28,37 @@ def via_current(drill_mm: float, rise_c: float, plating_mm: float = PLATING_MM) 
     return 0.024 * rise_c ** 0.44 * area_mil2 ** 0.725
 
 
+def crossing(board, x: Dict[str, Any], rise_c: float, outer_oz: float) -> Optional[Dict[str, Any]]:
+    """For pads on two different outer layers with pours on both: the via array that joins them, judged. None when
+    this does not apply."""
+    pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
+    ends = [pads.get(x["from"]), pads.get(x["to"])]
+    if not all(ends) or set(ends[0]["copper_layers"]) & set(ends[1]["copper_layers"]):
+        return None
+    layers = [next((n for n in ("F.Cu", "B.Cu") if n in p["copper_layers"]), None) for p in ends]
+    poured = {z["layer"] for z in board.zones if z["net_name"] == x["net"] and z["filled"]}
+    if not all(n in poured for n in layers):
+        return None
+    need = select.width_for(x["current_a"], rise_c, outer_oz)
+    vias = [v for v in board.vias if v["net_name"] == x["net"] and set(layers) <= set(v["copper_layers"])]
+    best = {"need_mm": need, "count": 0, "enough": False, "wide": False}
+    for group in pour.via_groups(vias):
+        box = (min(v["at"][0] - v["size"] / 2 for v in group), min(v["at"][1] - v["size"] / 2 for v in group),
+               max(v["at"][0] + v["size"] / 2 for v in group), max(v["at"][1] + v["size"] / 2 for v in group))
+        array = {"box": box, "net_name": x["net"], "copper_layers": layers}
+        if not (pour.wide_path(board, x["from"], array, need, layers[0])
+                and pour.wide_path(board, array, x["to"], need, layers[1])):
+            continue
+        each = via_current(min(v["drill"] for v in group), rise_c)
+        found = {"need_mm": need, "count": len(group), "needed": math.ceil(x["current_a"] / each),
+                 "enough": len(group) * each >= x["current_a"], "wide": True}
+        if found["enough"] or found["count"] > best["count"]:
+            best = found
+        if found["enough"]:
+            break
+    return best
+
+
 def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
           inner_oz: float) -> Tuple[Findings, List[Dict[str, Any]]]:
     findings: Findings = []
@@ -45,6 +76,23 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
                 narrow.append((t["width_mm"] / need, t, need))
         weak = [v for v in vias if amps > via_current(v["drill"], rise_c)]
         row = dict(x, series_tracks=len(tracks), narrow_tracks=len(narrow), single_vias=len(vias))
+        across = crossing(board, x, rise_c, outer_oz)
+        if across:
+            if across["enough"]:
+                row.update(via_array=across["count"])
+                code, bucket, text = "CURRENT_OK", "suggested", (
+                    f"copper at least {across['need_mm']:.2f} mm wide on each layer and {across['count']} vias join "
+                    f"them, taking the vias to share the current evenly.")
+            elif across["wide"]:
+                code, bucket, text = "CURRENT_VIAS_FEW", "your_call", (
+                    f"the copper is wide enough, but {across['count']} vias join the layers and {across['needed']} "
+                    f"are needed.")
+            else:
+                code, bucket, text = "CURRENT_COPPER_NARROW", "your_call", (
+                    f"no via array is joined to both pads by copper {across['need_mm']:.2f} mm wide.")
+            findings.append(finding(x["net"], code, bucket, f"{path}: {text}"))
+            rows.append(row)
+            continue
         judged = {}  # layer -> is there a wide enough path through the pour
         for layer in dict.fromkeys(z["layer"] for z in board.zones if z["net_name"] == x["net"]):
             outer = layer in ("F.Cu", "B.Cu")
