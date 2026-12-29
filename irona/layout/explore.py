@@ -22,7 +22,8 @@ from irona.sim import copper, settings as sim_settings
 COPPER_OHM_MM = 1.72e-5
 MARKER = ".irona-search"
 # What the ranking is made of: each measure is compared with Irona's own placement, routed the same way.
-WEIGHTS = {"loop_mm": 0.35, "switch_mm": 0.20, "critical_mm": 0.15, "drop_mv": 0.15, "total_mm": 0.10, "vias": 0.05}
+WEIGHTS = {"loop_mm": 0.30, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
+           "total_mm": 0.05, "vias": 0.05}
 SPACINGS = (0.0, 0.2, 0.4, 0.8)  # extra room around each part, mm
 
 
@@ -107,8 +108,34 @@ def path_ohms(board, source: str, load: str) -> Optional[float]:
     return None
 
 
-def measure(project: Path, pcb: Path, data: Dict[str, Any], critical: List[str], loop_mm: float) -> Dict[str, Any]:
+def warming(watts: float, area_mm2: float, convection: float = 15.0) -> float:
+    return watts / (convection * 2 * area_mm2 * 1e-6)
+
+
+def heat(project: Path, board) -> Tuple[float, float]:
+    """(the parts' power in watts, the convection figure) from sim.toml; no power when there is no such file."""
+    try:
+        cfg = sim_settings.load(project, board)
+    except (MissingInput, sim_settings.SettingsError):
+        return 0.0, 15.0
+    return sum(float(p.get("power_w", 0)) for p in cfg["parts"].values()), float(cfg["convection_w_m2k"])
+
+
+def rise_c(project: Path, board) -> Optional[float]:
+    """A rough figure for how much warmer than the air the board runs: the parts' power leaving evenly from both
+    faces. It says how a smaller board compares, not what the chip will reach."""
+    watts, convection = heat(project, board)
+    x0, y0, x1, y1 = board.board_rect
+    return warming(watts, (x1 - x0) * (y1 - y0), convection) if watts else None
+
+
+def measure(project: Path, pcb: Path, data: Dict[str, Any], critical: List[str], items: List[place.Item],
+            hot_loop: List[str], positions: Optional[search.Positions] = None) -> Dict[str, Any]:
     board = Board(pcb)
+    if positions is None:  # the board as it stands
+        positions = {fp["ref"]: (fp["at"][0], fp["at"][1], fp["angle"]) for fp in board.footprints}
+    x0, y0, x1, y1 = board.board_rect
+    rise = rise_c(project, board)
     try:
         loads = sim_settings.load(project, board)["loads"]
     except (MissingInput, sim_settings.SettingsError):
@@ -117,17 +144,14 @@ def measure(project: Path, pcb: Path, data: Dict[str, Any], critical: List[str],
     # all of them or none: a worst case taken over only some paths would flatter the layout
     drop = max(r * amps * 1000 for r, amps in drops) if drops and all(r is not None for r, _ in drops) else None
     switching = switch_nets(data["components"])
-    return {"loop_mm": round(loop_mm, 2),
+    return {"size_mm": [round(x1 - x0, 1), round(y1 - y0, 1)], "area_mm2": round((x1 - x0) * (y1 - y0), 1),
+            "rise_c": None if rise is None else round(rise, 1),
+            "loop_mm": round(search.loop_length(items, positions, hot_loop), 2),
+            "cap_mm": round(search.cap_length(items, positions, hot_loop), 2),
             "switch_mm": round(_length(t for t in board.tracks if t["net_name"] in switching), 2),
             "critical_mm": round(_length(t for t in board.tracks if t["net_name"] in critical), 2),
             "drop_mv": None if drop is None else round(drop, 2),
             "total_mm": round(_length(board.tracks), 2), "vias": len(board.vias)}
-
-
-def current_loop(items: List[place.Item], pcb: Path, hot_loop: List[str]) -> float:
-    """The power-loop measure for a board as it stands."""
-    positions = {fp["ref"]: (fp["at"][0], fp["at"][1], fp["angle"]) for fp in Board(pcb).footprints}
-    return search.loop_length(items, positions, hot_loop)
 
 
 def _one(task) -> Optional[Tuple[float, search.Positions]]:
@@ -140,7 +164,10 @@ def _one(task) -> Optional[Tuple[float, search.Positions]]:
     spacing = rng.choice(SPACINGS)
     space = search.Space(sc.items, sc.area, keep + sc.obstacles, sc.edges, sc.where.halo_mm, sc.where.edge, fixed,
                          spacing)
-    start = space.scatter(baseline, rng) if number % 4 else dict(baseline)
+    usable = not number % 4 and all(space.fits(r, p, baseline) for r, p in baseline.items() if r not in space.fixed)
+    start = dict(baseline) if usable else None
+    for _ in range(25):  # on a tight board most random throws leave some part without room
+        start = start or space.scatter(baseline, rng)
     if start is None:
         return None
     nets = {n for i in sc.items for n in i.nets.values()}
@@ -177,8 +204,7 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
                 result["why"] = f"{step.__name__} did not write a board"
                 return result
         errors, unrouted = route.Job(folder).check()
-        result.update(measure(folder, pcb, data, critical,
-                              search.loop_length(sc.items, positions, sc.where.hot_loop)))
+        result.update(measure(folder, pcb, data, critical, sc.items, sc.where.hot_loop, positions))
         result.update(errors=len(errors), unrouted=len(unrouted), ok=not errors and not unrouted)
         shutil.rmtree(folder / "irona-out", ignore_errors=True)  # the routers' backups of the copy
         (folder / "layout.svg").write_text(picture(pcb), encoding="utf-8")
@@ -209,6 +235,89 @@ def picture(pcb: Path) -> str:
     return "\n".join(out + ["</svg>"])
 
 
+def _fixed_outline(sc) -> Optional[str]:
+    """Why this board's outline cannot be redrawn smaller, if it cannot."""
+    corners = {p for edge in sc.edges for p in edge}
+    if len(sc.edges) != 4 or len(corners) != 4 or len({x for x, _ in corners}) != 2 or len({y for _, y in corners}) != 2:
+        return "the outline is not a plain rectangle"
+    if sc.obstacles or sc.cfg.keepouts:
+        return "it has holes, keep-outs or parts that do not move"
+    if sc.where.fixed:
+        return "some parts are fixed in place"
+    return None
+
+
+def smallest_size(width: int, height: int, fits) -> Tuple[int, int]:
+    """The smallest (width, height) in whole mm that `fits`, starting from one that does: the same shape as small as
+    it will go, then each side on its own."""
+    low, high = 0.0, 1.0
+    while (high - low) * max(width, height) > 1:
+        mid = (low + high) / 2
+        low, high = (low, mid) if fits(round(width * mid), round(height * mid)) else (mid, high)
+    w, h = round(width * high), round(height * high)
+    trimmed = True
+    while trimmed:
+        trimmed = False
+        if w > 1 and fits(w - 1, h):
+            w, trimmed = w - 1, True
+        if h > 1 and fits(w, h - 1):
+            h, trimmed = h - 1, True
+    return w, h
+
+
+def _resized(bare: Path, sc, width: float, height: float) -> Path:
+    """A copy of the stripped board with a `width` x `height` outline, its copper pours drawn to match."""
+    work = scratch_dir("irona-size-")
+    for f in bare.parent.glob("*.kicad_*"):
+        shutil.copy2(f, work / f.name)
+    out = work / "resized" / bare.name
+    out.parent.mkdir()
+    x0, y0 = sc.area[0], sc.area[1]
+    _run_script({"mode": "resize", "board": str(work / bare.name), "out": str(out),
+                 "outline": [x0, y0, x0 + width, y0 + height]}, work)
+    shutil.copy2(out, work / bare.name)
+    return work / bare.name
+
+
+def _search(workers, sc, baseline, zone_nets, critical, pool: int, seed: int, steps: int):
+    tasks = [(i, seed, sc, baseline, zone_nets, critical, steps) for i in range(pool)]
+    return [f for f in workers.map(_one, tasks) if f]
+
+
+def _shrink(project: Path, bare: Path, out: Path, data, sc, baseline, zone_nets, critical, seed: int, steps: int,
+            jobs: int, watts: float, max_rise: float) -> Tuple[Tuple[int, int], List[Dict[str, Any]]]:
+    """The smallest outline on which some layout routes completely, and what was tried on the way."""
+    tried: Dict[Tuple[int, int], bool] = {}
+
+    def fits(width: int, height: int) -> bool:
+        if watts and warming(watts, width * height) > max_rise:
+            return False  # it might route, but the parts' heat would have too little board to leave from
+        if (width, height) not in tried:
+            board = _resized(bare, sc, width, height)
+            smaller = scene(project, board, data)
+            with ProcessPoolExecutor(max_workers=jobs) as workers:
+                found = _search(workers, smaller, baseline, zone_nets, critical, 48, seed, steps)
+            chosen = [p for _, p in search.pick(found, 8)]
+            folder = out / "sizes" / f"{width}x{height}"
+            folder.mkdir(parents=True)
+            ok = False
+            with ThreadPoolExecutor(max_workers=jobs) as runners:
+                for at in range(0, len(chosen), jobs):  # stop routing as soon as one layout is complete
+                    batch = runners.map(lambda np: _layout(np[0], np[1], project, board, folder, data, critical,
+                                                           smaller), list(enumerate(chosen))[at:at + jobs])
+                    if any([r["ok"] for r in batch]):
+                        ok = True
+                        break
+            shutil.rmtree(folder)
+            tried[(width, height)] = ok
+        return tried[(width, height)]
+
+    width, height = int(sc.area[2] - sc.area[0]), int(sc.area[3] - sc.area[1])
+    size = smallest_size(width, height, fits)
+    shutil.rmtree(out / "sizes", ignore_errors=True)
+    return size, [{"size_mm": list(s), "routed": ok} for s, ok in tried.items()]
+
+
 def rank(results: List[Dict[str, Any]], base: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Fully routed layouts without DRC errors first, best score first; the rest after them."""
     for r in results:
@@ -218,11 +327,13 @@ def rank(results: List[Dict[str, Any]], base: Dict[str, Any]) -> List[Dict[str, 
 
 
 def _report(ranked, current, keep, tried, routed) -> str:
-    head = ("| Layout | Score | Power loop mm | Switch node mm | Critical copper mm | Worst drop mV | All copper mm "
-            "| Vias | DRC errors | Unrouted |\n|" + " --- |" * 10)
+    head = ("| Layout | Score | Board mm | Power loop mm | Other capacitors mm | Switch node mm | Critical copper mm "
+            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted |\n|" + " --- |" * 13)
     def row(name, r):
-        cells = [name, r.get("score"), r.get("loop_mm"), r.get("switch_mm"), r.get("critical_mm"), r.get("drop_mv"),
-                 r.get("total_mm"), r.get("vias"), r.get("errors"), r.get("unrouted")]
+        size = "x".join(f"{v:g}" for v in r["size_mm"]) if "size_mm" in r else None
+        cells = [name, r.get("score"), size, r.get("loop_mm"), r.get("cap_mm"), r.get("switch_mm"),
+                 r.get("critical_mm"), r.get("drop_mv"), r.get("total_mm"), r.get("vias"), r.get("rise_c"),
+                 r.get("errors"), r.get("unrouted")]
         return "| " + " | ".join("-" if c is None else str(c) for c in cells) + " |"
     lines = ["# Layout search", "",
              f"{tried} placements searched, {routed} routed, {sum(r['ok'] for r in ranked)} of those complete with no "
@@ -237,7 +348,8 @@ def _report(ranked, current, keep, tried, routed) -> str:
 
 
 def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, jobs: int = 0, seed: int = 1,
-        steps: int = 6000, out: Optional[Path] = None) -> Tuple[Findings, Dict[str, Any]]:
+        steps: int = 6000, out: Optional[Path] = None, shrink: bool = False,
+        max_rise: float = 40.0) -> Tuple[Findings, Dict[str, Any]]:
     project, name, data = _project(project_dir)
     pcb = project / f"{name}.kicad_pcb"
     if not pcb.exists():
@@ -263,34 +375,44 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                                     job.cfg["critical"], job.cfg["min_current_a"])
     first = place.place(sc.items, sc.area, sc.supplies, sc.where, keepouts=sc.cfg.keepouts, obstacles=sc.obstacles,
                         edges=sc.edges)
+    if shrink and _fixed_outline(sc):
+        return [finding(pcb.name, "OUTLINE_FIXED", "your_call", f"--shrink cannot be used: {_fixed_outline(sc)}.")], {}
     if first.unplaced:
         return [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")
                 for r in first.unplaced], {}
-
-    tasks = [(i, seed, sc, first.positions, job.zone_nets, critical, steps) for i in range(pool)]
-    with ProcessPoolExecutor(max_workers=jobs) as workers:
-        found = [f for f in workers.map(_one, tasks) if f]
-    chosen = [first.positions] + [p for _, p in search.pick(found, candidates)]
 
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     (out / MARKER).write_text("made by `irona search`; a later search replaces this folder\n", encoding="utf-8")
+
+    target, board, sizes = sc, bare, []
+    if shrink:
+        watts, _ = heat(project, job.board)
+        size, sizes = _shrink(project, bare, out, data, sc, first.positions, job.zone_nets, critical, seed, steps, jobs,
+                              watts, max_rise)
+        board = _resized(bare, sc, *size)
+        target = scene(project, board, data)
+    with ProcessPoolExecutor(max_workers=jobs) as workers:
+        found = _search(workers, target, first.positions, job.zone_nets, critical, pool, seed, steps)
+    chosen = [p for _, p in search.pick(found, candidates)]
+    # layout 00 is Irona's own placement on the board's own outline: what every score is measured against
+    todo = [(0, first.positions, bare, sc)] + [(i, p, board, target) for i, p in enumerate(chosen, 1)]
+
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
-        results = list(workers.map(
-            lambda np: _layout(np[0], np[1], project, bare, out, data, critical, sc), enumerate(chosen)))
+        results = list(workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo))
 
     base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
     ranked = rank(results, base)
     current = None
     if Board(pcb).tracks:
-        current = measure(project, pcb, data, critical, current_loop(sc.items, pcb, sc.where.hot_loop))
+        current = measure(project, pcb, data, critical, sc.items, sc.where.hot_loop)
         errors, unrouted = route.Job(project).check()
         current.update(errors=len(errors), unrouted=len(unrouted), score=score(current, base))
         (out / "current.svg").write_text(picture(pcb), encoding="utf-8")
 
     (out / "results.json").write_text(json.dumps(
-        {"seed": seed, "searched": len(found), "current": current, "layouts": ranked}, indent=1), encoding="utf-8")
+        {"seed": seed, "searched": len(found), "current": current, "sizes": sizes, "layouts": ranked}, indent=1), encoding="utf-8")
     (out / "report.md").write_text(_report(ranked, current, keep, len(found), len(results)), encoding="utf-8")
     good = [r for r in ranked if r["ok"]]
     findings = [finding(r["folder"], "LAYOUT_FOUND", "suggested",

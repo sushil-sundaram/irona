@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from irona.layout import place
 
 Positions = Dict[str, place.Position]
-LOOP_WEIGHT, CRITICAL_WEIGHT, CROSSING_MM = 4.0, 3.0, 2.0
+LOOP_WEIGHT, CAP_WEIGHT, CRITICAL_WEIGHT, CROSSING_MM = 4.0, 3.0, 3.0, 2.0
 
 
 def pads_by_net(items: List[place.Item], positions: Positions) -> Dict[str, List[Tuple[str, str, float, float]]]:
@@ -64,6 +64,31 @@ def loop_length(items: List[place.Item], positions: Positions, hot_loop: List[st
     return total
 
 
+def cap_length(items: List[place.Item], positions: Positions, hot_loop: List[str]) -> float:
+    """How far the capacitors outside the power loop sit from what they serve: the chip pin on their net (one pin per
+    capacitor while there are enough, smallest capacitor first), else the inductor's pad (an output capacitor)."""
+    placed = [i for i in items if i.ref in positions]
+    caps = sorted((i for i in placed if i.ref.startswith("C") and len(i.pads) == 2 and i.ref not in hot_loop),
+                  key=lambda i: (place._capacitance(i.value), i.ref))
+    used: Set[Tuple[str, str]] = set()
+    total = 0.0
+    for cap in caps:
+        for number, net in cap.nets.items():
+            if number not in cap.pads or place._GROUND.search(net):
+                continue
+            on_net = [(h, n) for h in placed for n, v in h.nets.items() if v == net and n in h.pads and h is not cap]
+            targets = ([(h, n) for h, n in on_net if h.ref.startswith("U") and len(h.pads) > 2]
+                       or [(h, n) for h, n in on_net if h.ref.startswith("L")])
+            if not targets:
+                continue
+            here = place.pad_at(cap, positions[cap.ref], number)
+            free = [(h, n) for h, n in targets if (h.ref, n) not in used] or targets
+            gap, key = min((math.dist(here, place.pad_at(h, positions[h.ref], n)), (h.ref, n)) for h, n in free)
+            used.add(key)
+            total += gap
+    return total
+
+
 def _crossing(a, b, c, d) -> bool:
     def side(p, q, r):
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
@@ -82,7 +107,8 @@ def estimate(items: List[place.Item], positions: Positions, hot_loop: List[str],
         edges += [(net, a, b) for a, b in links]
     crossings = sum(1 for i, (n, a, b) in enumerate(edges) for m, c, d in edges[i + 1:]
                     if n != m and _crossing(a, b, c, d))
-    return total + LOOP_WEIGHT * loop_length(items, positions, hot_loop) + CROSSING_MM * crossings
+    return (total + LOOP_WEIGHT * loop_length(items, positions, hot_loop)
+            + CAP_WEIGHT * cap_length(items, positions, hot_loop) + CROSSING_MM * crossings)
 
 
 class Space:

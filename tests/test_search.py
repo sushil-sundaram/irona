@@ -32,6 +32,30 @@ class TestEstimate(unittest.TestCase):
         self.assertFalse(search._crossing((0, 0), (10, 0), (0, 1), (10, 1)))
 
 
+class TestCapacitors(unittest.TestCase):
+    CHIP = place.Item("U1", (-2, -2, 2, 2), {"1": (-2, -1), "2": (-2, 1), "3": (2, 0)}, {"1": "V", "2": "V", "3": "S"})
+    COIL = part("L1", {"1": "S", "2": "OUT"})
+
+    def test_two_capacitors_take_a_pin_each(self):
+        caps = [part("C1", {"1": "V", "2": "GND"}), part("C2", {"1": "V", "2": "GND"})]
+        positions = {"U1": (0, 0, 0), "C1": (-1.5, -1, 0), "C2": (-1.5, -1, 0)}
+        self.assertAlmostEqual(search.cap_length([self.CHIP] + caps, positions, []), 0 + 2.0)
+
+    def test_an_output_capacitor_is_measured_to_the_inductor(self):
+        items = [self.CHIP, self.COIL, part("C3", {"1": "OUT", "2": "GND"})]
+        positions = {"U1": (0, 0, 0), "L1": (10, 0, 0), "C3": (15, 0, 0)}
+        self.assertAlmostEqual(search.cap_length(items, positions, []), 4.0)
+        self.assertEqual(search.cap_length(items, positions, ["C3"]), 0.0)
+
+
+class TestShrink(unittest.TestCase):
+    def test_both_sides_end_as_small_as_still_fits(self):
+        fits = lambda w, h: w >= 23 and h >= 14 and w * h >= 400  # noqa: E731
+        w, h = explore.smallest_size(60, 40, fits)
+        self.assertTrue(fits(w, h))
+        self.assertFalse(fits(w - 1, h) or fits(w, h - 1))
+
+
 class TestAnneal(unittest.TestCase):
     def test_every_layout_is_legal_edge_parts_stay_put_and_the_cost_falls(self):
         rng = random.Random(1)
@@ -59,7 +83,7 @@ class TestAnneal(unittest.TestCase):
 
 
 class TestScore(unittest.TestCase):
-    BASE = {"loop_mm": 10.0, "switch_mm": 5.0, "critical_mm": 30.0, "drop_mv": 20.0, "total_mm": 100.0, "vias": 8}
+    BASE = {"cap_mm": 5.0, "area_mm2": 2400.0, "loop_mm": 10.0, "switch_mm": 5.0, "critical_mm": 30.0, "drop_mv": 20.0, "total_mm": 100.0, "vias": 8}
 
     def test_the_baseline_scores_one_and_shorter_is_lower(self):
         self.assertEqual(explore.score(self.BASE, self.BASE), 1.0)

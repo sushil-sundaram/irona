@@ -327,7 +327,7 @@ def cmd_search(args) -> int:
 
     def engine():
         return explore.run(args.project, args.candidates, args.pool, args.keep, args.jobs, args.seed, args.steps,
-                           args.dir)
+                           args.dir, args.shrink, args.max_rise)
 
     return contract.run("search", args.project, engine, args.out)
 
@@ -445,6 +445,10 @@ def main(argv=None) -> int:
     p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--steps", type=int, default=6000, help="moves tried per placement (default 6000)")
+    p.add_argument("--shrink", action="store_true",
+                   help="first find the smallest outline that still routes, then search on that")
+    p.add_argument("--max-rise", type=float, default=40.0,
+                   help="--shrink: rough warming above the air not to exceed, from sim.toml's part powers (default 40 °C)")
     p.add_argument("--dir", type=Path, help="output folder (default PROJECT/irona-out/layout-search)")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_search)
