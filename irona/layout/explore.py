@@ -7,6 +7,7 @@ import os
 import random
 import re
 import shutil
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -426,6 +427,11 @@ def _report(ranked, current, keep, tried, routed) -> str:
                               "Open `NN/*.kicad_pcb` for any layout, or `NN/layout.svg` to look at it."]) + "\n"
 
 
+def _progress(text: str) -> None:
+    """One line on standard error for whoever is waiting; standard output carries only findings."""
+    print(f"PROGRESS {text}", file=sys.stderr, flush=True)
+
+
 def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, jobs: int = 0, seed: int = 1,
         steps: int = 6000, out: Optional[Path] = None, shrink: bool = False,
         max_rise: float = 40.0) -> Tuple[Findings, Dict[str, Any]]:
@@ -467,11 +473,13 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
 
     target, board, sizes = sc, bare, []
     if shrink:
+        _progress("finding the smallest board")
         watts, _ = heat(project, job.board)
         size, sizes = _shrink(project, bare, out, data, sc, first.positions, job.zone_nets, critical, seed, steps, jobs,
                               watts, max_rise)
         board = _resized(bare, sc, *size)
         target = scene(project, board, data)
+    _progress("placing parts")
     with ProcessPoolExecutor(max_workers=jobs) as workers:
         found = _search(workers, target, first.positions, job.zone_nets, critical, pool, seed, steps)
     chosen = [p for _, p in search.pick(found, candidates)]
@@ -479,7 +487,11 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     todo = [(0, first.positions, bare, sc)] + [(i, p, board, target) for i, p in enumerate(chosen, 1)]
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
-        results = list(workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo))
+        results = []
+        _progress(f"routed 0 of {len(todo)} layouts")
+        for r in workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo):
+            results.append(r)
+            _progress(f"routed {len(results)} of {len(todo)} layouts")
 
     base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
     ranked = rank(results, base)

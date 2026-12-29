@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from irona import sexpr
 from irona.layout import settings
 from irona.layout.commands import _backup, place_board
+from irona.route import pours as route_pours
 from irona.route.commands import route_critical
 from irona.schgen.build import project_name
 
@@ -70,7 +71,7 @@ def _files(project_dir: Path) -> Tuple[Path, Path]:
 
 def stamp(pcb: Path) -> Tuple[bytes, ...]:
     """The contents of everything a preview is worked out from."""
-    files = [*_files(Path(pcb).parent), Path(pcb).parent / "routing.toml", Path(pcb).parent / "circuit.json"]
+    files = [*_files(Path(pcb).parent), *(Path(pcb).parent / n for n in ("routing.toml", "circuit.json", "sim.toml"))]
     return tuple(p.read_bytes() if p.exists() else b"" for p in files)
 
 
@@ -98,6 +99,33 @@ def place(project_dir: Path) -> Plan:
 def route(project_dir: Path) -> Plan:
     pcb, state, before, findings, info = _from_saved(project_dir, route_critical)
     return Plan(pcb, findings, state, before, copper=info.get("copper"))
+
+
+def pours(project_dir: Path) -> Plan:
+    pcb, state, before, findings, info = _from_saved(project_dir, route_pours.add)
+    return Plan(pcb, findings, state, before, copper=info.get("copper"))
+
+
+@dataclass
+class Accepted:
+    """An accepted placement, kept so that Ctrl+Z in KiCad can take `placement.toml` back too."""
+    path: Path
+    old: Optional[str]                        # the file before; None when there was none
+    new: str
+    was: Dict[str, Tuple[float, float, float]]  # where the moved parts were
+    now: Dict[str, Tuple[float, float, float]]  # and where accepting put them
+
+    def follow(self, positions: Dict[str, Tuple[float, float, float]]) -> None:
+        """Makes the file match the board after an undo or redo. A file edited since is left alone."""
+        text = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+        here = {r: positions.get(r) for r in self.now}
+        if here == self.was and text == self.new:
+            if self.old is None:
+                self.path.unlink()
+            else:
+                self.path.write_text(self.old, encoding="utf-8")
+        elif here == self.now and text == self.old:
+            self.path.write_text(self.new, encoding="utf-8")
 
 
 _HEADER = re.compile(r"^\s*\[")

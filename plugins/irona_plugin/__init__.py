@@ -34,5 +34,5 @@ def _open(board, board_path):
 
 
 NAME = "Irona"
-DESCRIPTION = "Checks, placement and critical-route previews, simulation, design review and documentation."
+DESCRIPTION = "Checks, placement, routing and power-pour previews, layout search, simulation, design review and docs."
 plugin = register_plugin(NAME, DESCRIPTION, _HERE / "icon.png", _open)

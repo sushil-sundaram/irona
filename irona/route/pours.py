@@ -168,6 +168,9 @@ def add(project_dir: Path, dry_run: bool = False, min_width_mm: float = TRACK_UP
 
     new_errors = [e for e in job.check()[0] if e["message"] not in before]
     done = [(w, options[i][choice[i]]) for i, (w, ok) in enumerate(zip(wanted, good)) if ok]
+    if done and not new_errors:  # what a preview draws and accepting it adds
+        info["copper"] = {"tracks": [], "pours": [p for _, o in done for p in o["pours"]],
+                          "vias": [v for _, o in done for v in o["vias"] if new(v)]}
     info["pours"] = [dict({k: w[k] for k in ("from", "to", "net", "width_mm")}, layer=" and ".join(w["layers"]),
                           vias=len(o["vias"])) for w, o in done]
     for w, o in done:
