@@ -198,8 +198,8 @@ class SIPIReviewer:
         """
         Evaluates IPC-2221 Generic Standard for Printed Board Design:
           - Table 6-1 Electrical Clearances:
-            * External coated (solder mask): 0-30V min 0.13mm, 31-50V min 0.13mm
-            * External uncoated: 0-15V min 0.6mm, 16-30V min 0.6mm
+            * External, permanent polymer coating (B4): 0-30V min 0.05mm, 31-100V min 0.13mm
+            * External uncoated, up to 3050m (B2): 0-30V min 0.1mm, 31-150V min 0.6mm
           - IPC-2152 Conductor Current Carrying Capacity:
             * Max current density J <= 35 A/mm² for <= 10°C temp rise.
         """
