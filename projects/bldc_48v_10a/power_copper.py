@@ -71,11 +71,13 @@ def vias(net, x0, y0, x1, y1, pitch=1.3):
     print(f"{net}: {count} vias at x {x0}..{x1}, y {y0}..{y1}")
 
 
-pour("VBUS", pcbnew.F_Cu, [(9, 9.5), (96, 9.5), (96, 21.6), (20.5, 21.6), (20.5, 62), (9, 62)], "input")
+pour("VBUS", pcbnew.F_Cu, [(4, 9.5), (96, 9.5), (96, 21.6), (20.5, 21.6), (20.5, 62), (9, 62), (9, 18.5), (4, 18.5)], "input")
 # Motor phases: the switch node on top, then the back layer up to the motor terminal.
 BACK = {"A": [(62.8, 4.5), (68.5, 4.5), (84, 21), (84, 31), (76, 31), (62.8, 9.5)],
         "B": [(57.6, 4.5), (62.4, 4.5), (64, 20), (64, 31), (56, 31), (56, 20)],
         "C": [(51.5, 4.5), (57.2, 4.5), (57.2, 9.5), (44, 31), (36, 31), (36, 21)]}
+
+
 for ph, col in (("A", 80.0), ("B", 60.0), ("C", 40.0)):
     pour(f"PHASE_{ph}", pcbnew.F_Cu, box(col - 4, 22.0, col + 4, 30.6), "node")
     pour(f"PHASE_{ph}", pcbnew.B_Cu, BACK[ph], "to motor")

@@ -1,6 +1,6 @@
 # Three-phase BLDC controller, 48 V / 10 A
 
-Status: draft. Datasheet values are not checked yet.
+Status: first version built (see "State of the first version"). Not ready to order.
 Approved scope: the low-voltage side only (48 V input, 60 V theoretical maximum, 10 A motor stage, step-down
 supply, microcontroller, current, voltage and temperature sensing, CAN). The mains supply is not on this board.
 
@@ -49,7 +49,7 @@ Checked against the alternate functions in KiCad 10's `STM32G431CBTx` symbol.
 | Phase current A, B, C (ADC) | PA0, PA1, PA2 |
 | Bus voltage, board NTC, motor NTC (ADC) | PA3, PA4, PA5 |
 | Gate driver SPI3 SCK, MISO, MOSI, chip select | PB3, PB4, PB5, PA6 |
-| Gate driver enable, calibrate, fault (TIM1_BKIN) | PB0, PB11, PB12 |
+| Gate driver enable, fault (TIM1_BKIN) | PB0, PB12 |
 | CAN RX, TX (FDCAN1) | PA11, PA12 |
 | Humidity sensor I2C1 SCL, SDA | PA15, PB9 |
 | Hall / encoder A, B, Z | PB6, PB7, PB10 |
@@ -59,3 +59,21 @@ Checked against the alternate functions in KiCad 10's `STM32G431CBTx` symbol.
 | BOOT0, pulled low | PB8 |
 
 Phase-voltage sensing for sensorless start-up is left out to keep the part count down.
+
+## State of the first version
+
+The schematic passes KiCad's electrical rule check. The board (110 x 90 mm, 4 layers) is not ready to order:
+
+- Not routed: `GH_B` (a gate drive trace) and `I2C_SDA` (the humidity sensor).
+- `irona sim current` fails 3 of 15 paths at 10 A: 48 V input to Q1, and the motor copper of phases A and B.
+  Signal traces cut those pours. Rerouting with keep-outs did not finish within the router's limits.
+- Routed with 0.16 mm gaps. Irona's 2 oz fab rules (PCBPower India) ask for 0.2 mm, so KiCad's DRC with those
+  rules reports 332 clearance and 92 track-width errors. Check the chosen fab's 2 oz limits or reroute.
+- 3 ground pads have weak thermal connections.
+- Shunt sense traces are not Kelvin-routed (SNA-SNC are on the ground net).
+- Capacitors, inductor, crystal and connectors have no chosen part numbers. Ripple current, inductor saturation
+  and crystal load capacitance are unchecked. Footprints were not compared with datasheet land patterns.
+- No thermal or EMI analysis. The TVS clamps above the gate driver's 80 V absolute maximum, so it does not
+  protect against a large surge, and nothing here limits voltage rise from motor braking.
+
+Build: `python3 make_circuit.py`, then `irona sch build`, `irona circuit export`, and `route_board.py OUTPUT`.
