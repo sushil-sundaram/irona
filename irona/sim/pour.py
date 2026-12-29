@@ -25,11 +25,15 @@ def via_groups(vias) -> List[List[Dict[str, Any]]]:
 
 def wide_path(board, source: End, load: End, width_mm: float, layer: str) -> Optional[bool]:
     """None when this cannot be judged: an end is not on `layer`, or the net has no filled zone there."""
-    pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
-    ends = [end if isinstance(end, dict) else pads.get(end) for end in (source, load)]
-    if not all(p and layer in p["copper_layers"] for p in ends):
+    def shapes(end):  # a footprint may split one pad number into several pieces of copper
+        if isinstance(end, dict):
+            return [end]
+        return [p for p in board.pads if f"{p['fp_ref']}.{p['num']}" == end]
+
+    ends = [[p for p in shapes(end) if layer in p["copper_layers"]] for end in (source, load)]
+    if not all(ends):
         return None
-    net = ends[0]["net_name"]
+    net = ends[0][0]["net_name"]
     zones = [z for z in board.zones if z["net_name"] == net and z["layer"] == layer and z["filled"]]
     if not zones:
         return None
@@ -37,8 +41,8 @@ def wide_path(board, source: End, load: End, width_mm: float, layer: str) -> Opt
     net_pads = [p for p in board.pads if p["net_name"] == net and layer in p["copper_layers"]]
     vias = [v for v in board.vias if v["net_name"] == net and layer in v["copper_layers"]]
 
-    xs = [x for z in zones for x, _ in z["polygon"]] + [x for p in ends for x in p["box"][0::2]]
-    ys = [y for z in zones for _, y in z["polygon"]] + [y for p in ends for y in p["box"][1::2]]
+    xs = [x for z in zones for x, _ in z["polygon"]] + [x for end in ends for p in end for x in p["box"][0::2]]
+    ys = [y for z in zones for _, y in z["polygon"]] + [y for end in ends for p in end for y in p["box"][1::2]]
     left, top = min(xs) - 0.5, min(ys) - 0.5
     w_mm, h_mm = max(xs) + 0.5 - left, max(ys) + 0.5 - top
     step = max(min(width_mm / 20, 0.2), 0.05, math.sqrt(w_mm * h_mm / MAX_CELLS))
@@ -91,8 +95,8 @@ def wide_path(board, source: End, load: End, width_mm: float, layer: str) -> Opt
 
         return [c for c in _flood(start, w, h, lambda c: copper[c] and close(c)) if clear[c] >= core]
 
-    goal = set(near(ends[1]))
-    reached = _flood(near(ends[0]), w, h, lambda c: clear[c] >= core)
+    goal = {c for p in ends[1] for c in near(p)}
+    reached = _flood([c for p in ends[0] for c in near(p)], w, h, lambda c: clear[c] >= core)
     return not goal.isdisjoint(reached)
 
 

@@ -185,3 +185,47 @@ class TestAcrossLayers(unittest.TestCase):
     def test_copper_that_misses_the_vias_is_flagged(self):
         found, _ = check(self.two_layers(7, b_pour=(16, -3, 21, 3)))
         self.assertEqual(codes(found), ["CURRENT_COPPER_NARROW"])
+
+
+class TestSharedByTwoLayers(unittest.TestCase):
+    """5 A needs 2.76 mm on one layer, and 2.5 A needs 1.06 mm on each of two."""
+
+    def parallel(self, width=1.6, vias=4, back=True):
+        def strip(layer):  # widens round each pad so that the vias beside it sit in copper
+            return [pour(-1, -width / 2, 21, width / 2, layer=layer), pour(-1, -1.5, 3, 1.5, layer=layer),
+                    pour(17, -1.5, 21, 1.5, layer=layer)]
+        holes = [via(x + 0.9 * (i % 2), 0.9 * (i // 2) - 0.45) for x in (1.2, 18.0) for i in range(vias)]
+        b = board([], holes, zones=strip("F.Cu") + (strip("B.Cu") if back else []))
+        return b
+
+    def test_two_layers_together_carry_what_neither_does_alone(self):
+        found, rows = check(self.parallel(), inner_oz=1.0)
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+        self.assertEqual(rows[0]["shared_layers"], 2)
+
+    def test_one_narrow_layer_is_still_flagged(self):
+        self.assertEqual(codes(check(self.parallel(back=False))[0]), ["CURRENT_COPPER_NARROW"])
+
+    def test_too_few_vias_to_reach_the_other_layer_do_not_count(self):
+        self.assertEqual(codes(check(self.parallel(vias=2))[0]), ["CURRENT_COPPER_NARROW"])
+
+    def test_plated_through_pads_take_the_current_across_like_vias(self):
+        b = self.parallel()
+        b.pads += [dict(pad("Q9", (v["at"][0], v["at"][1]), ("F.Cu", "B.Cu")), drill=v["drill"],
+                        box=(v["at"][0] - 0.3, v["at"][1] - 0.3, v["at"][0] + 0.3, v["at"][1] + 0.3)) for v in b.vias]
+        b.vias = []
+        self.assertEqual(codes(check(b)[0]), ["CURRENT_OK"])
+
+    def test_the_back_layer_can_carry_a_path_between_front_pads(self):
+        b = self.parallel(width=4.0, vias=8)
+        b.zones = [z for z in b.zones if z["layer"] == "B.Cu" or z["box"][2] - z["box"][0] < 5]
+        found, _ = check(b)
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+        self.assertIn("B.Cu", found[0]["message"])
+
+
+class TestSplitPads(unittest.TestCase):
+    def test_every_piece_of_a_pad_number_counts(self):
+        b = board([], zones=[pour(-1, -3, 21, 3)])
+        b.pads.append(pad("J1", (-30.0, 0.0)))  # a second, far-off piece listed last
+        self.assertEqual(codes(check(b)[0]), ["CURRENT_OK"])
