@@ -25,6 +25,8 @@ MARKER = ".irona-search"
 # What the ranking is made of: each measure is compared with Irona's own placement, routed the same way.
 WEIGHTS = {"loop_mm": 0.30, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
            "total_mm": 0.05, "vias": 0.05}
+SWITCH_ROUTED_MM = 14.0  # routed switch-node copper no layout may exceed
+WIDEST_MM = 1.5          # the most a track is widened to meet a voltage-drop limit
 SPACINGS = (0.0, 0.2, 0.4, 0.8)  # extra room around each part, mm
 
 
@@ -39,10 +41,9 @@ def score(measures: Dict[str, Any], base: Dict[str, Any]) -> float:
 
 
 def switch_nets(components: List[dict]) -> List[str]:
-    """Nets between an inductor and a chip (more than two pins): the ones that switch."""
-    on_inductor = {n for c in components if c["ref"].startswith("L") for n in c["pins"].values()}
-    on_chip = {n for c in components if len(c["pins"]) > 2 for n in c["pins"].values()}
-    return sorted(on_inductor & on_chip)
+    """Nets between an inductor and a chip that have no capacitor to ground: the ones that switch."""
+    return sorted(search.switching([place.Item(c["ref"], (0, 0, 0, 0), {p: (0.0, 0.0) for p in c["pins"]},
+                                               dict(c["pins"])) for c in components]))
 
 
 def _length(tracks) -> float:
@@ -155,6 +156,64 @@ def rise_c(project: Path, board) -> Optional[float]:
     return warming(watts, (x1 - x0) * (y1 - y0), convection) if watts else None
 
 
+def widths_for_drop(board, loads: List[Dict[str, Any]]) -> Dict[str, float]:
+    """net -> the track width, mm, that keeps each of its current paths inside the path's voltage-drop limit, taking a
+    route a quarter longer than the straight horizontal and vertical distance between the two pads."""
+    pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
+    out: Dict[str, float] = {}
+    for load in loads:
+        a, b = pads[load["from"]], pads[load["to"]]
+        length = 1.25 * (abs(a["at"][0] - b["at"][0]) + abs(a["at"][1] - b["at"][1]))
+        width = COPPER_OHM_MM * length * load["current_a"] / (copper.COPPER_MM * 0.8 * load["max_drop_mv"] / 1000)  # aim a fifth inside the limit
+        out[a["net_name"]] = max(out.get(a["net_name"], 0.0), min(WIDEST_MM, math.ceil(width * 20) / 20))
+    return out
+
+
+def _loads(project: Path, board) -> List[Dict[str, Any]]:
+    try:
+        return sim_settings.load(project, board)["loads"]
+    except (MissingInput, sim_settings.SettingsError):
+        return []
+
+
+def _widen(folder: Path, pcb: Path) -> None:
+    """Gives the copy's nets their drop-limit widths, as net classes in its project file, before it is routed."""
+    board = Board(pcb)
+    need = widths_for_drop(board, _loads(folder, board))
+    pro = pcb.with_suffix(".kicad_pro")
+    data = json.loads(pro.read_text(encoding="utf-8")) if pro.exists() else {}
+    nets = data.setdefault("net_settings", {})
+    classes = nets.setdefault("classes", [])
+    default = next((c for c in classes if c.get("name") == "Default"), {})
+    assigned = nets.get("netclass_assignments") or {}
+    for net, width in need.items():
+        if width > float(default.get("track_width") or 0.25):
+            name = f"drop_{net}"
+            classes.append(dict(default, name=name, track_width=width))
+            had = assigned.get(net) or []
+            assigned[net] = ([had] if isinstance(had, str) else list(had)) + [name]
+    nets["netclass_assignments"] = assigned
+    pro.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def over(project: Path, pcb: Path, switch_mm: float, converter_mm: float) -> List[str]:
+    """The hard limits a routed layout breaks, in words; empty when it meets them all."""
+    board = Board(pcb)
+    out = []
+    for load in _loads(project, board):
+        ohms = path_ohms(board, load["from"], load["to"])
+        drop = None if ohms is None else ohms * load["current_a"] * 1000
+        if drop is None:
+            out.append(f"drop {load['from']}-{load['to']} unknown")
+        elif drop > load["max_drop_mv"]:
+            out.append(f"drop {load['from']}-{load['to']} {drop:.0f} > {load['max_drop_mv']:g} mV")
+    if switch_mm > SWITCH_ROUTED_MM:
+        out.append(f"switch node {switch_mm:g} > {SWITCH_ROUTED_MM:g} mm")
+    if converter_mm > 0.05:
+        out.append(f"supply parts {converter_mm:.1f} mm too far apart")
+    return out
+
+
 def measure(project: Path, pcb: Path, data: Dict[str, Any], critical: List[str], items: List[place.Item],
             hot_loop: List[str], positions: Optional[search.Positions] = None) -> Dict[str, Any]:
     board = Board(pcb)
@@ -224,6 +283,7 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
                      "moves": {r: list(p) for r, p in positions.items()}}, work)
         pcb = folder / bare.name
         shutil.copy2(placed, pcb)
+        _widen(folder, pcb)
         # ground vias go in first, while there is still room beside every pad; the routers then go round them
         for name, step in (("ground vias", _ground_vias),
                            ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
@@ -235,7 +295,9 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
         result["solid_pads"] = _solid_starved(folder)
         errors, unrouted = route.Job(folder).check()
         result.update(measure(folder, pcb, data, critical, sc.items, sc.where.hot_loop, positions))
-        result.update(errors=len(errors), unrouted=len(unrouted), ok=not errors and not unrouted)
+        broken = over(folder, pcb, result["switch_mm"], search.over_limits(sc.items, positions, sc.where.hot_loop))
+        result.update(errors=len(errors), unrouted=len(unrouted), over=broken,
+                      ok=not errors and not unrouted and not broken)
         shutil.rmtree(folder / "irona-out", ignore_errors=True)  # the routers' backups of the copy
         (folder / "layout.svg").write_text(picture(pcb), encoding="utf-8")
     except Exception as e:  # one layout that breaks a tool must not lose the others
@@ -386,16 +448,17 @@ def rank(results: List[Dict[str, Any]], base: Dict[str, Any]) -> List[Dict[str, 
 
 def _report(ranked, current, keep, tried, routed) -> str:
     head = ("| Layout | Score | Board mm | Power loop mm | Other capacitors mm | Switch node mm | Critical copper mm "
-            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted | Pads joined solid |\n|" + " --- |" * 14)
+            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted | Pads joined solid | Limits broken |\n|" + " --- |" * 15)
     def row(name, r):
         size = "x".join(f"{v:g}" for v in r["size_mm"]) if "size_mm" in r else None
         cells = [name, r.get("score"), size, r.get("loop_mm"), r.get("cap_mm"), r.get("switch_mm"),
                  r.get("critical_mm"), r.get("drop_mv"), r.get("total_mm"), r.get("vias"), r.get("rise_c"),
-                 r.get("errors"), r.get("unrouted"), ", ".join(r.get("solid_pads", [])) or None]
+                 r.get("errors"), r.get("unrouted"), ", ".join(r.get("solid_pads", [])) or None,
+                 "; ".join(r.get("over", [])) or None]
         return "| " + " | ".join("-" if c is None else str(c) for c in cells) + " |"
     lines = ["# Layout search", "",
-             f"{tried} placements searched, {routed} routed, {sum(r['ok'] for r in ranked)} of those complete with no "
-             "DRC errors. Score 1.00 is Irona's own placement (layout 00); lower is better.", "", head]
+             f"{tried} placements searched, {routed} routed, {sum(r['ok'] for r in ranked)} of those complete, with no "
+             "DRC errors and inside the limits. Score 1.00 is Irona's own placement (layout 00); lower is better.", "", head]
     if current:
         lines.append(row("current board", current))
     shown = ranked[:keep] + [r for r in ranked[keep:] if r["layout"] == 0]
@@ -478,6 +541,7 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                         f"{r['vias']} vias") for r in good[:keep]]
     if not good:
         findings = [finding("", "NO_LAYOUT", "your_call",
-                            f"None of the {len(results)} layouts routed completely without DRC errors; see {out}.")]
+                            f"None of the {len(results)} layouts routed completely, without DRC errors and inside "
+                            f"the limits; see {out}.")]
     return findings, {"searched": len(found), "routed": len(results), "complete": len(good),
                       "report": str(out / "report.md")}
