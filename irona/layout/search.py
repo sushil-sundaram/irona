@@ -14,6 +14,9 @@ from irona.layout import place
 
 Positions = Dict[str, place.Position]
 LOOP_WEIGHT, CAP_WEIGHT, CRITICAL_WEIGHT, CROSSING_MM = 4.0, 3.0, 3.0, 2.0
+# Limits a step-down supply's layout must meet, mm. Placements are charged heavily for every mm beyond them.
+SWITCH_PADS_MM, LOOP_MM, OUTPUT_CAP_MM, OVER_WEIGHT = 9.0, 22.0, 8.0, 25.0
+BULK_F = 4.7e-6  # a capacitor this large on an inductor's output is the supply's output capacitor
 
 
 def pads_by_net(items: List[place.Item], positions: Positions) -> Dict[str, List[Tuple[str, str, float, float]]]:
@@ -43,11 +46,24 @@ def tree(points: List[Tuple[float, float]]) -> List[Tuple[Tuple[float, float], T
     return edges
 
 
+def switching(items: List[place.Item]) -> Set[str]:
+    """Nets that join an inductor to a chip and have no capacitor to ground: a converter's switch nodes. (The
+    converter's output also reaches chips, the ones it powers, but it has capacitors to ground.)"""
+    inductors = {n for i in items if i.ref.startswith("L") for n in i.nets.values()}
+    held = {n for i in items if i.ref.startswith("C") and any(place._GROUND.search(g) for g in i.nets.values())
+            for n in i.nets.values()}
+    chips = {n for i in items if i.ref.startswith("U") and len(i.pads) > 2 for n in i.nets.values()}
+    return (inductors & chips) - held
+
+
 def loop_length(items: List[place.Item], positions: Positions, hot_loop: List[str]) -> float:
     """Sum, over the pads of the power-loop parts, of the distance to the nearest pad on the same net of the chip:
     the part with more than two pads. The first part listed (the smallest capacitor) counts twice."""
     by_ref = {i.ref: i for i in items}
     hubs = [i for i in items if len(i.pads) > 2 and i.ref in positions]
+    switch = switching(items)
+    # where there is a converter chip, the loop is measured to it and to nothing else that shares a supply
+    hubs = [h for h in hubs if switch & set(h.nets.values())] or hubs
     total = 0.0
     for rank, ref in enumerate(hot_loop):
         item = by_ref.get(ref)
@@ -77,8 +93,9 @@ def cap_length(items: List[place.Item], positions: Positions, hot_loop: List[str
             if number not in cap.pads or place._GROUND.search(net):
                 continue
             on_net = [(h, n) for h in placed for n, v in h.nets.items() if v == net and n in h.pads and h is not cap]
-            targets = ([(h, n) for h, n in on_net if h.ref.startswith("U") and len(h.pads) > 2]
-                       or [(h, n) for h, n in on_net if h.ref.startswith("L")])
+            coil = [(h, n) for h, n in on_net if h.ref.startswith("L")]
+            chips = [(h, n) for h, n in on_net if h.ref.startswith("U") and len(h.pads) > 2]
+            targets = coil if coil and place._capacitance(cap.value) >= BULK_F else chips or coil
             if not targets:
                 continue
             here = place.pad_at(cap, positions[cap.ref], number)
@@ -87,6 +104,28 @@ def cap_length(items: List[place.Item], positions: Positions, hot_loop: List[str
             used.add(key)
             total += gap
     return total
+
+
+def over_limits(items: List[place.Item], positions: Positions, hot_loop: List[str]) -> float:
+    """How many mm a placement is beyond the converter limits, all told; 0 for a board with no converter."""
+    switch = switching(items)
+    if not switch:
+        return 0.0
+    pads = pads_by_net(items, positions)
+    over = sum(max(0.0, sum(math.dist(a, b) for a, b in tree([(x, y) for _, _, x, y in pads[net]]))
+                   - SWITCH_PADS_MM) for net in switch if net in pads)
+    over += max(0.0, loop_length(items, positions, hot_loop) - LOOP_MM)
+    by_ref = {i.ref: i for i in items}
+    for item in items:
+        if not (item.ref.startswith("C") and item.ref in positions and place._capacitance(item.value) >= BULK_F):
+            continue
+        for number, net in item.nets.items():
+            coil = [(ref, n) for ref, n, _, _ in pads.get(net, []) if ref.startswith("L")]
+            if coil and number in item.pads and not place._GROUND.search(net):
+                here = place.pad_at(item, positions[item.ref], number)
+                gap = min(math.dist(here, place.pad_at(by_ref[r], positions[r], n)) for r, n in coil)
+                over += max(0.0, gap - OUTPUT_CAP_MM)
+    return over
 
 
 def _crossing(a, b, c, d) -> bool:
@@ -108,7 +147,8 @@ def estimate(items: List[place.Item], positions: Positions, hot_loop: List[str],
     crossings = sum(1 for i, (n, a, b) in enumerate(edges) for m, c, d in edges[i + 1:]
                     if n != m and _crossing(a, b, c, d))
     return (total + LOOP_WEIGHT * loop_length(items, positions, hot_loop)
-            + CAP_WEIGHT * cap_length(items, positions, hot_loop) + CROSSING_MM * crossings)
+            + CAP_WEIGHT * cap_length(items, positions, hot_loop) + CROSSING_MM * crossings
+            + OVER_WEIGHT * over_limits(items, positions, hot_loop))
 
 
 class Space:

@@ -241,14 +241,14 @@ def keep_planes(dsn: str) -> str:
     return layer.sub(lambda m: m.group(1) + ("power)" if m.group(2) in mostly else "signal)"), dsn)
 
 
-def _freerouting(job: Job) -> Optional[Findings]:
+def _freerouting(job: Job, passes: int = MAX_PASSES) -> Optional[Findings]:
     """Routes what is left on the scratch board. Returns findings only when it could not."""
     jar, java = tools.freerouting_jar(), tools.java()
     dsn, ses = job.work / "board.dsn", job.work / "board.ses"
     job.edit("dsn", dsn=str(dsn))
     dsn.write_text(keep_planes(dsn.read_text(encoding="utf-8")), encoding="utf-8")
     limit = int(job.cfg["time_limit_s"])
-    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(MAX_PASSES),
+    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(passes),
            "--router.automatic_neckdown=false",  # no thinner than the rules
            f"--router.job_timeout={limit // 3600:02}:{limit % 3600 // 60:02}:{limit % 60:02}"]
     if not job.cfg["optimize"]:  # it takes minutes to tidy copper and connects nothing more
@@ -303,7 +303,7 @@ def _orthoroute(job: Job, nets: List[str]) -> Tuple[Findings, Dict[str, Any]]:
 
 
 def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
-               dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
+               dry_run: bool = False, passes: int = MAX_PASSES) -> Tuple[Findings, Dict[str, Any]]:
     try:
         job = Job(project_dir)
     except select.SettingsError as e:
@@ -334,7 +334,7 @@ def route_auto(project_dir: Path, router: str = "auto", force: bool = False,
         found, more = _orthoroute(job, nets)
         findings += found
         info.update(more)
-    failed = _freerouting(job)
+    failed = _freerouting(job, passes)
     if failed:
         return findings + failed, info
 
