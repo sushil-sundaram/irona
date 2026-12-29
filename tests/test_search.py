@@ -48,6 +48,35 @@ class TestCapacitors(unittest.TestCase):
         self.assertEqual(search.cap_length(items, positions, ["C3"]), 0.0)
 
 
+class TestLimits(unittest.TestCase):
+    CHIP = place.Item("U1", (-2, -2, 2, 2), {"1": (-2, 0), "2": (2, 0), "3": (0, 2)}, {"1": "VIN", "2": "SW", "3": "G"})
+    MCU = place.Item("U2", (-2, -2, 2, 2), {"1": (-2, 0), "2": (2, 0), "3": (0, 2)}, {"1": "VIN", "2": "X", "3": "Y"})
+    COIL = part("L1", {"1": "SW", "2": "OUT"})
+
+    def test_a_spread_out_supply_is_over_and_a_tight_one_is_not(self):
+        items = [self.CHIP, self.COIL]
+        self.assertEqual(search.over_limits(items, {"U1": (0, 0, 0), "L1": (5, 0, 0)}, []), 0.0)
+        self.assertGreater(search.over_limits(items, {"U1": (0, 0, 0), "L1": (30, 0, 0)}, []), 15)
+
+    def test_the_power_loop_is_measured_to_the_converter_not_any_chip_on_the_supply(self):
+        items = [self.CHIP, self.MCU, self.COIL, part("C1", {"1": "VIN", "2": "G"})]
+        positions = {"U1": (0, 0, 0), "U2": (20, 0, 0), "L1": (5, 0, 0), "C1": (17, 0, 0)}
+        self.assertGreater(search.loop_length(items, positions, ["C1"]), 30)
+
+    def test_a_supply_output_that_powers_a_chip_is_not_a_switch_node(self):
+        mcu = place.Item("U2", (-2, -2, 2, 2), {"1": (-2, 0), "2": (2, 0), "3": (0, 2)}, {"1": "OUT", "2": "X", "3": "Y"})
+        items = [self.CHIP, mcu, self.COIL, part("C1", {"1": "OUT", "2": "GND"})]
+        self.assertEqual(search.switching(items), {"SW"})
+
+    def test_widths_follow_the_drop_limit(self):
+        board = SimpleNamespace(pads=[{"fp_ref": "A", "num": "1", "net_name": "V", "at": (0, 0)},
+                                      {"fp_ref": "B", "num": "1", "net_name": "V", "at": (40, 0)}])
+        load = {"from": "A.1", "to": "B.1", "current_a": 1.0, "max_drop_mv": 50.0}
+        width = explore.widths_for_drop(board, [load])["V"]
+        self.assertGreaterEqual(width, 1.72e-5 * 50 * 1.0 / (0.035 * 0.05))
+        self.assertEqual(explore.widths_for_drop(board, [dict(load, current_a=99)])["V"], explore.WIDEST_MM)
+
+
 class TestShrink(unittest.TestCase):
     def test_both_sides_end_as_small_as_still_fits(self):
         fits = lambda w, h: w >= 23 and h >= 14 and w * h >= 400  # noqa: E731

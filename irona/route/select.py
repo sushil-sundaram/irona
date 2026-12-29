@@ -50,9 +50,9 @@ def critical_nets(components: Iterable[dict], currents: Dict[str, float], hot_lo
     return sorted((chosen & nets) - set(zone_nets))
 
 
-def width_for(current_a: float, temp_rise_c: float, copper_oz: float) -> float:
-    """IPC-2221 outer-layer track width in mm for a current."""
+def width_for(current_a: float, temp_rise_c: float, copper_oz: float, outer: bool = True) -> float:
+    """IPC-2221 track width in mm for a current, on an outer or inner layer."""
     if current_a <= 0:
         return 0.0
-    area_mil2 = (current_a / (0.048 * temp_rise_c ** 0.44)) ** (1 / 0.725)
+    area_mil2 = (current_a / ((0.048 if outer else 0.024) * temp_rise_c ** 0.44)) ** (1 / 0.725)
     return round(area_mil2 / (1.378 * copper_oz) * 0.0254, 3)
