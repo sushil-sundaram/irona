@@ -97,6 +97,11 @@ class TestScore(unittest.TestCase):
                                dict(self.BASE, layout=2, ok=True)], self.BASE)
         self.assertEqual([r["layout"] for r in ranked], [2, 1])
 
+    def test_starved_pads_are_read_from_the_check(self):
+        ref = "Zone [GND] on F.Cu, priority 0 / Pad 4 [GND] of Y1 on F.Cu"
+        errors = [{"code": "KICAD_STARVED_THERMAL", "ref": ref}, {"code": "KICAD_CLEARANCE", "ref": ref}]
+        self.assertEqual(explore.starved_pads(errors), [("Y1", "4")])
+
     def test_switch_nets_join_an_inductor_to_a_chip(self):
         parts = [{"ref": "U1", "pins": {"1": "SW", "2": "VIN", "3": "GND"}},
                  {"ref": "L1", "pins": {"1": "SW", "2": "OUT"}}]
@@ -117,6 +122,10 @@ class TestResistance(unittest.TestCase):
     def test_a_branch_taken_part_way_along_a_track(self):
         board = self.board(((0, 0), (20, 0), 0.5), ((10, 0), (10, 0.2), 0.5))
         self.assertAlmostEqual(explore.path_ohms(board, "A.1", "B.1"), 1.72e-5 * 10 / (0.5 * 0.035))
+
+    def test_a_track_that_stops_just_short_of_the_pads_edge_still_joins_it(self):
+        ohms = explore.path_ohms(self.board(((0, 0.6), (10, 0.6), 0.5)), "A.1", "B.1")
+        self.assertAlmostEqual(ohms, 1.72e-5 * 10 / (0.5 * 0.035))
 
     def test_pads_that_no_track_joins(self):
         self.assertIsNone(explore.path_ohms(self.board(((0, 0), (5, 0), 0.5)), "A.1", "B.1"))

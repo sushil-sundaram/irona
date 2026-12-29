@@ -35,6 +35,13 @@ class TestFanout(unittest.TestCase):
                                        {"GND"}, RULES)
         self.assertEqual((copper["vias"], missed), ([], []))
 
+    def test_a_pin_beside_its_exposed_pad_is_joined_to_it_without_a_via(self):
+        ep = dict(pad("R1", "29", "GND", 10.0, 10.0, drill=0.3), box=(8.0, 8.0, 12.0, 12.0))
+        pin = dict(pad("R1", "3", "GND", 13.0, 10.0), box=(12.5, 9.8, 13.5, 10.2))
+        copper, missed = fanout.fanout(board(pin, ep), {"GND"}, RULES)
+        self.assertEqual((copper["vias"], missed, len(copper["tracks"])), ([], [], 1))
+        self.assertLess(copper["tracks"][0]["end"][0], 12.0)
+
     def test_a_pad_with_no_room_is_reported(self):
         wall = {"start": (9.0, 10.0), "end": (13.0, 10.0), "width_mm": 6.0, "layer": "F.Cu", "net_name": "A"}
         copper, missed = fanout.fanout(board(pad("R1", "1", "GND", 11.0, 10.0), tracks=[wall]), {"GND"}, RULES)

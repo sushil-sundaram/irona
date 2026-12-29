@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -66,11 +67,25 @@ def path_ohms(board, source: str, load: str) -> Optional[float]:
         return layer, round(xy[0], 3), round(xy[1], 3)
 
     ends = [point(t["layer"], t[e]) for t in tracks for e in ("start", "end")]
+    reach: Dict[Any, float] = {}  # half the widest track ending there: copper that overlaps a pad joins it
+    for t in tracks:
+        for e in ("start", "end"):
+            key = point(t["layer"], t[e])
+            reach[key] = max(reach.get(key, 0.0), t["width_mm"] / 2)
     for via in (v for v in board.vias if v["net_name"] == net):
         hole = ("via", via["at"])
         for layer in via["copper_layers"]:
             join(hole, point(layer, via["at"]))
             ends.append(point(layer, via["at"]))
+    for via in (v for v in board.vias if v["net_name"] == net):  # an end anywhere on a via's copper joins it
+        for end in set(ends):
+            if end[0] in via["copper_layers"] and math.dist(end[1:], via["at"]) <= via["size"] / 2:
+                join(("via", via["at"]), end)
+    loose = sorted(reach)
+    for i, a in enumerate(loose):  # as do two ends whose copper overlaps
+        for b in loose[i + 1:]:
+            if a[0] == b[0] and math.dist(a[1:], b[1:]) <= min(reach[a], reach[b]):
+                join(a, b)
     for t in tracks:  # a track may be joined part way along, so cut it at every end that lies on it
         (ax, ay), (bx, by) = t["start"], t["end"]
         length = math.dist(t["start"], t["end"])
@@ -79,8 +94,18 @@ def path_ohms(board, source: str, load: str) -> Optional[float]:
             layer, x, y = end
             along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (length or 1.0)
             if layer == t["layer"] and 0 < along < length \
-                    and abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / length < 0.002:
+                    and abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / length <= t["width_mm"] / 2:
                 cuts.append((along, end))
+        for name, pad in pads.items():  # a track may also run across a pad without ending in it
+            if pad["net_name"] == net and t["layer"] in pad["copper_layers"]:
+                x0, y0, x1, y1 = pad["box"]
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                f = max(0.0, min(1.0, ((cx - ax) * (bx - ax) + (cy - ay) * (by - ay)) / (length * length or 1.0)))
+                x, y, r = ax + f * (bx - ax), ay + f * (by - ay), t["width_mm"] / 2
+                if x0 - r <= x <= x1 + r and y0 - r <= y <= y1 + r:
+                    node = point(t["layer"], (x, y))
+                    cuts.append((f * length, node))
+                    join(("pad", name), node)
         cuts.sort(key=lambda c: c[0])
         for (d0, a), (d1, b) in zip(cuts, cuts[1:]):
             join(a, b, COPPER_OHM_MM * (d1 - d0) / (t["width_mm"] * copper.COPPER_MM))
@@ -88,7 +113,8 @@ def path_ohms(board, source: str, load: str) -> Optional[float]:
         if pad["net_name"] == net:
             x0, y0, x1, y1 = pad["box"]
             for end in ends:
-                if end[0] in pad["copper_layers"] and x0 <= end[1] <= x1 and y0 <= end[2] <= y1:
+                r = reach.get(end, 0.0)
+                if end[0] in pad["copper_layers"] and x0 - r <= end[1] <= x1 + r and y0 - r <= end[2] <= y1 + r:
                     join(("pad", name), end)
 
     best = {("pad", source): 0.0}
@@ -198,11 +224,15 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
                      "moves": {r: list(p) for r, p in positions.items()}}, work)
         pcb = folder / bare.name
         shutil.copy2(placed, pcb)
-        for step in (route.route_critical, _ground_vias, route.route_auto):
+        # ground vias go in first, while there is still room beside every pad; the routers then go round them
+        for name, step in (("ground vias", _ground_vias),
+                           ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
+                           ("route auto", route.route_auto)):
             _, info = step(folder)
             if not info.get("written") and info.get("nets") != []:
-                result["why"] = f"{step.__name__.strip('_')} did not write a board"
+                result["why"] = f"{name} did not write a board"
                 return result
+        result["solid_pads"] = _solid_starved(folder)
         errors, unrouted = route.Job(folder).check()
         result.update(measure(folder, pcb, data, critical, sc.items, sc.where.hot_loop, positions))
         result.update(errors=len(errors), unrouted=len(unrouted), ok=not errors and not unrouted)
@@ -214,13 +244,31 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
 
 
 def _ground_vias(folder: Path) -> Tuple[Findings, Dict[str, Any]]:
-    """Locked vias from the pads of poured nets, after the critical nets and before the rest."""
+    """Locked vias from the pads of poured nets, before any net is routed."""
     job = route.Job(folder)
     copper, missed = fanout.fanout(Board(job.copy), job.zone_nets, job.rules)
     if copper["vias"]:
         job.edit("fanout", lock=True, **copper)
         job.write()
     return [], {"written": True, "vias": len(copper["vias"]), "missed": missed}
+
+
+def starved_pads(errors: Findings) -> List[Tuple[str, str]]:
+    """(part, pad) for each pad KiCad says its pour reaches with too few thermal spokes."""
+    found = (re.search(r"Pad (\S+) \[[^\]]*\] of (\S+) on", e["ref"]) for e in errors
+             if e["code"] == "KICAD_STARVED_THERMAL")
+    return sorted({(m.group(2), m.group(1)) for m in found if m})
+
+
+def _solid_starved(folder: Path) -> List[str]:
+    """Where a pour cannot reach a pad with two thermal spokes, join that pad to it solidly. The connection is
+    better for current and heat, and harder to solder by hand, so the pads are named in the results."""
+    job = route.Job(folder)
+    pads = starved_pads(job.check()[0])
+    if pads:
+        job.edit("solid", solid_pads=pads)
+        job.write()
+    return [f"{ref}.{number}" for ref, number in pads]
 
 
 def picture(pcb: Path) -> str:
@@ -338,12 +386,12 @@ def rank(results: List[Dict[str, Any]], base: Dict[str, Any]) -> List[Dict[str, 
 
 def _report(ranked, current, keep, tried, routed) -> str:
     head = ("| Layout | Score | Board mm | Power loop mm | Other capacitors mm | Switch node mm | Critical copper mm "
-            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted |\n|" + " --- |" * 13)
+            "| Worst drop mV | All copper mm | Vias | Rough warming °C | DRC errors | Unrouted | Pads joined solid |\n|" + " --- |" * 14)
     def row(name, r):
         size = "x".join(f"{v:g}" for v in r["size_mm"]) if "size_mm" in r else None
         cells = [name, r.get("score"), size, r.get("loop_mm"), r.get("cap_mm"), r.get("switch_mm"),
                  r.get("critical_mm"), r.get("drop_mv"), r.get("total_mm"), r.get("vias"), r.get("rise_c"),
-                 r.get("errors"), r.get("unrouted")]
+                 r.get("errors"), r.get("unrouted"), ", ".join(r.get("solid_pads", [])) or None]
         return "| " + " | ".join("-" if c is None else str(c) for c in cells) + " |"
     lines = ["# Layout search", "",
              f"{tried} placements searched, {routed} routed, {sum(r['ok'] for r in ranked)} of those complete with no "

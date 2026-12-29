@@ -15,6 +15,32 @@ def _box_point(box, p) -> float:
     return math.hypot(max(box[0] - p[0], 0.0, p[0] - box[2]), max(box[1] - p[1], 0.0, p[1] - box[3]))
 
 
+def _stub(net: str, layer: str, width: float, start, end) -> Dict[str, Any]:
+    return {"net": net, "layer": layer, "width": width, "start": [round(v, 4) for v in start],
+            "end": [round(v, 4) for v in end]}
+
+
+def _exposed_pad(board: Board, pad):
+    """A much larger pad of the same part on the same net, if `pad` is not that pad itself."""
+    def area(p):
+        return (p["box"][2] - p["box"][0]) * (p["box"][3] - p["box"][1])
+
+    larger = [p for p in board.pads if p["fp_ref"] == pad["fp_ref"] and p["net_name"] == pad["net_name"]
+              and pad["copper_layers"][0] in p["copper_layers"] and area(p) > 6 * area(pad)]
+    return max(larger, key=area) if larger else None
+
+
+def _stub_clear(board, pad, start, end, width, clearance, tracks, vias) -> bool:
+    layer, net = pad["copper_layers"][0], pad["net_name"]
+    return (all(p["net_name"] == net or layer not in p["copper_layers"]
+                or segment_box_distance(start, end, p["box"]) >= clearance + width / 2 for p in board.pads)
+            and all(name == net or on != layer
+                    or segment_segment_distance(start, end, a, b) >= (width + w) / 2 + clearance
+                    for a, b, w, on, name in tracks)
+            and all(name == net or segment_segment_distance(start, end, c, c) >= width / 2 + r + clearance
+                    for c, r, name in vias))
+
+
 def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Copper, List[str]]:
     """(tracks and vias to add, the pads no via could be placed for, as REF.PAD)."""
     radius, clearance = rules["via_diameter"] / 2, rules["clearance"]
@@ -36,6 +62,14 @@ def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Coppe
             continue  # it already has a hole through it (a thermal pad with its own vias)
         width = min(rules["track_width"], box[2] - box[0], box[3] - box[1])
         away = math.atan2(at[1] - centres[pad["fp_ref"]][1], at[0] - centres[pad["fp_ref"]][0])
+        # a pin beside its part's own exposed pad on the same net (a driver's ground pins) goes straight into it
+        inner = _exposed_pad(board, pad)
+        if inner is not None:
+            x, y = (min(max(at[i], inner["box"][i] + width / 2), inner["box"][i + 2] - width / 2) for i in (0, 1))
+            if math.dist(at, (x, y)) <= 2.5 and _stub_clear(board, pad, at, (x, y), width, clearance, tracks, vias):
+                out["tracks"].append(_stub(net, layer, width, at, (x, y)))
+                tracks.append((at, (x, y), width, layer, net))
+                continue
         order = sorted(DIRECTIONS, key=lambda d: -math.cos(math.atan2(d[1], d[0]) - away))  # away from the part first
 
         def clear(via) -> bool:
@@ -78,8 +112,7 @@ def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Coppe
                     spot = via
                     break
             if spot:
-                out["tracks"].append({"net": net, "layer": layer, "width": width,
-                                      "start": [round(at[0], 4), round(at[1], 4)], "end": list(spot)})
+                out["tracks"].append(_stub(net, layer, width, at, spot))
                 out["vias"].append({"net": net, "at": list(spot), "size": rules["via_diameter"],
                                     "drill": rules["via_drill"], "layers": ["F.Cu", "B.Cu"]})
                 tracks.append((at, spot, width, layer, net))
