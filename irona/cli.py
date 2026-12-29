@@ -325,6 +325,18 @@ def cmd_route(args) -> int:
     return contract.run(f"route {args.route_command}", args.project, engine, args.out)
 
 
+def cmd_search(args) -> int:
+    """irona search: many placements, each routed and scored."""
+    from irona import contract
+    from irona.layout import explore
+
+    def engine():
+        return explore.run(args.project, args.candidates, args.pool, args.keep, args.jobs, args.seed, args.steps,
+                           args.dir, args.shrink, args.max_rise)
+
+    return contract.run("search", args.project, engine, args.out)
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -429,6 +441,22 @@ def main(argv=None) -> int:
     p.add_argument("--mesh", type=float, help="thermal: element size, mm (default 0.5)")
     p.add_argument("--out", help="dc, thermal, emi: write a result file (JSON) here")
     p.set_defaults(func=cmd_sim)
+
+    p = sub.add_parser("search", help="try many placements, route each and rank them; the board is not changed")
+    p.add_argument("project", type=Path)
+    p.add_argument("--candidates", type=int, default=40, help="layouts to route (default 40)")
+    p.add_argument("--pool", type=int, default=0, help="placements to search (default 4 x candidates)")
+    p.add_argument("--keep", type=int, default=5, help="layouts to list in the report (default 5)")
+    p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--steps", type=int, default=6000, help="moves tried per placement (default 6000)")
+    p.add_argument("--shrink", action="store_true",
+                   help="first find the smallest outline that still routes, then search on that")
+    p.add_argument("--max-rise", type=float, default=40.0,
+                   help="--shrink: rough warming above the air not to exceed, from sim.toml's part powers (default 40 °C)")
+    p.add_argument("--dir", type=Path, help="output folder (default PROJECT/irona-out/layout-search)")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("check", help="DRC + ERC")
     p.add_argument("project", type=Path)

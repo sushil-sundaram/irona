@@ -55,6 +55,11 @@ def run(spec):
         raise SystemExit("KiCad could not import the Freerouting session file")
 
     add_copper(board, spec)
+    solid = {tuple(p) for p in spec.get("solid_pads", [])}
+    for footprint in board.GetFootprints() if solid else []:
+        for pad in footprint.Pads():
+            if (footprint.GetReference(), pad.GetNumber()) in solid:
+                pad.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
     if len(board.Zones()):
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(spec["out"], board)
