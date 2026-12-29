@@ -8,6 +8,7 @@ Command line entry point (also used by CI):
     python -m irona erc    PROJECT [--out FILE]       # ERC, contract format
     python -m irona rules  build|check PROJECT        # rule packs -> .kicad_dru / .kicad_pro; check them
     python -m irona versions                          # versions of KiCad, KiBot, SimCraft, ngspice, ...
+    python -m irona parts  update|search|get|datasheet  # local JLCPCB/LCSC parts library
     python -m irona review PROJECT                    # SI/PI + circuit review
     python -m irona docs   PROJECT                    # report, schematic PDF, Gerbers, BOM, fab zip
     python -m irona mcp    [--project PROJECT]        # MCP server for Claude Code / Desktop / Antigravity
@@ -161,6 +162,29 @@ def cmd_facts_check(args) -> int:
     from irona import contract, facts
 
     return contract.run("facts", args.project, lambda: (facts.check(args.project), {}), args.out)
+
+
+def cmd_parts(args) -> int:
+    from irona import contract, parts, suppliers
+
+    try:
+        if args.action == "update":
+            out = parts.update(args.url or parts.SOURCE_URL)
+        elif args.action == "datasheet":
+            out = {"file": str(parts.datasheet(args.number))}
+        elif args.action == "get":
+            out = {"parts": parts.get(args.number), "library_age_days": parts.age_days()}
+            if args.online:
+                out["online"] = suppliers.search(args.number)
+        else:
+            found = parts.search(args.words, args.package, args.min_stock, args.basic,
+                                 dict(a.partition("=")[::2] for a in args.attr or []), args.limit)
+            out = {"parts": found, "library_age_days": parts.age_days()}
+    except contract.MissingInput as e:
+        print(json.dumps(contract.finding("", "MISSING_INPUT", "needs_a_look", str(e))))
+        return contract.EXIT_MISSING
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
 
 
 def cmd_routable(args) -> int:
@@ -455,6 +479,24 @@ def main(argv=None) -> int:
     f.add_argument("project", type=Path)
     f.add_argument("--out", help="write a result file (JSON) here")
     f.set_defaults(func=cmd_facts_check)
+
+    p = sub.add_parser("parts", help="the local JLCPCB/LCSC parts library, with datasheet links")
+    parts_sub = p.add_subparsers(dest="action", required=True)
+    a = parts_sub.add_parser("update", help="download the library (about 1 GB)")
+    a.add_argument("--url", help="another jlcparts-format SQLite file (a URL, file:// included)")
+    a = parts_sub.add_parser("search", help="find parts that match every word")
+    a.add_argument("words", nargs="*")
+    a.add_argument("--package", help="exact package, e.g. 0603 or LQFP-48")
+    a.add_argument("--min-stock", type=int, default=0)
+    a.add_argument("--basic", action="store_true", help="only JLCPCB basic parts (no feeder fee)")
+    a.add_argument("--attr", action="append", metavar="NAME=TEXT", help="attribute contains TEXT (repeatable)")
+    a.add_argument("--limit", type=int, default=20)
+    a = parts_sub.add_parser("get", help="one part by LCSC number (C12345) or manufacturer part number")
+    a.add_argument("number")
+    a.add_argument("--online", action="store_true", help="also ask DigiKey and Mouser (needs your API keys)")
+    a = parts_sub.add_parser("datasheet", help="save one part's datasheet PDF")
+    a.add_argument("number")
+    p.set_defaults(func=cmd_parts)
 
     p = sub.add_parser("erc", help="electrical-rule check, one JSON finding per line (exit 0 ran, 1 crashed, 10 missing input)")
     p.add_argument("project", type=Path)

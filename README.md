@@ -97,6 +97,9 @@ python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dr
 python3 -m irona versions
 python3 -m irona routable PROJECT
 python3 -m irona facts get MPN [FIELD] | facts check PROJECT
+python3 -m irona parts update [--url URL]                    # download the parts library (about 1 GB)
+python3 -m irona parts search WORD ... [--package P] [--min-stock N] [--basic] [--attr NAME=TEXT]
+python3 -m irona parts get C12345|MPN [--online] | parts datasheet C12345|MPN
 python3 -m irona review PROJECT [--summary | --check NAME] [--stage unplaced|placed|routed]
 python3 -m irona bom    PROJECT [--fab auto|jlcpcb|pcbway|generic] [--dry-run] [--out FILE]
 python3 -m irona spice  PROJECT [--out FILE]                 # needs ngspice
@@ -123,6 +126,12 @@ A review finding you have judged and accept is set aside in `.kicad-happy.json` 
 `components` and `nets` (globs) narrow an entry to the part or net it was judged for. A suppressed finding is still shown, with its reason, and is left out of the error and warning counts; SI/PI and section scores do not change. The SI/PI sections go by `SI-HOTLOOP`, `SI-RETURN`, `IPC-2221`, `IPC-2222`, `IPC-2223` and `IPC-6012`. A full `review` lists under `suppressions` the entries that no longer match anything and those ignored for having no reason.
 
 `bom` writes `irona-out/bom/` in the chosen fab's columns from the schematic, leaving out parts marked "do not populate". Part numbers come from the `LCSC`, `MPN` and `Manufacturer` symbol fields, and parts without one are listed. `spice` solves the dividers, filters, decoupling and similar blocks found in the schematic in ngspice and reports the ones that fail or could not be simulated.
+
+### Parts and datasheet library
+
+`parts update` downloads the JLCPCB/LCSC catalogue as one SQLite file to `~/.local/share/irona/parts` (or `$IRONA_PARTS`). By default it is the subset with 5 or more in stock that [jlcpcb-parts-database](https://github.com/CDFER/jlcpcb-parts-database) builds from [jlcparts](https://github.com/yaqwsx/jlcparts); it needs no account or key. `search` and `get` then work offline and print the datasheet link with each part. Stock and prices are as old as the download (`library_age_days`). `datasheet` saves one part's PDF under the library folder. The MCP server offers the same library as `search_parts` and `get_part`.
+
+`get --online` also asks DigiKey and Mouser, with your own keys: `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`, and `MOUSER_SEARCH_API_KEY`. Their answers are shown under each supplier's name and are not saved, because Mouser's API terms do not allow storing them.
 
 ### Changing an approved schematic
 
