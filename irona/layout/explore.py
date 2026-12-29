@@ -16,7 +16,7 @@ from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import place, search
 from irona.layout.commands import Findings, _project, _run_script, scene
-from irona.route import commands as route, select
+from irona.route import commands as route, fanout, select
 from irona.sim import copper, settings as sim_settings
 
 COPPER_OHM_MM = 1.72e-5
@@ -198,10 +198,10 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
                      "moves": {r: list(p) for r, p in positions.items()}}, work)
         pcb = folder / bare.name
         shutil.copy2(placed, pcb)
-        for step in (route.route_critical, route.route_auto):
+        for step in (route.route_critical, _ground_vias, route.route_auto):
             _, info = step(folder)
             if not info.get("written") and info.get("nets") != []:
-                result["why"] = f"{step.__name__} did not write a board"
+                result["why"] = f"{step.__name__.strip('_')} did not write a board"
                 return result
         errors, unrouted = route.Job(folder).check()
         result.update(measure(folder, pcb, data, critical, sc.items, sc.where.hot_loop, positions))
@@ -211,6 +211,16 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
     except Exception as e:  # one layout that breaks a tool must not lose the others
         result["why"] = f"{type(e).__name__}: {e}"[:300]
     return result
+
+
+def _ground_vias(folder: Path) -> Tuple[Findings, Dict[str, Any]]:
+    """Locked vias from the pads of poured nets, after the critical nets and before the rest."""
+    job = route.Job(folder)
+    copper, missed = fanout.fanout(Board(job.copy), job.zone_nets, job.rules)
+    if copper["vias"]:
+        job.edit("fanout", lock=True, **copper)
+        job.write()
+    return [], {"written": True, "vias": len(copper["vias"]), "missed": missed}
 
 
 def picture(pcb: Path) -> str:
