@@ -37,3 +37,25 @@ above 60 V, so firmware or an external brake unit must limit it.
 ## Not verified
 
 An engineer must review the board before it is ordered. Nothing has been built or powered.
+
+## Microcontroller pins (STM32G431CBT6, LQFP-48)
+
+Checked against the alternate functions in KiCad 10's `STM32G431CBTx` symbol.
+
+| Signal | Pins |
+|---|---|
+| PWM high side A, B, C (TIM1_CH1-3) | PA8, PA9, PA10 |
+| PWM low side A, B, C (TIM1_CH1N-3N) | PB13, PB14, PB15 |
+| Phase current A, B, C (ADC) | PA0, PA1, PA2 |
+| Bus voltage, board NTC, motor NTC (ADC) | PA3, PA4, PA5 |
+| Gate driver SPI3 SCK, MISO, MOSI, chip select | PB3, PB4, PB5, PA6 |
+| Gate driver enable, calibrate, fault (TIM1_BKIN) | PB0, PB11, PB12 |
+| CAN RX, TX (FDCAN1) | PA11, PA12 |
+| Humidity sensor I2C1 SCL, SDA | PA15, PB9 |
+| Hall / encoder A, B, Z | PB6, PB7, PB10 |
+| Status LED | PB2 |
+| SWD | PA13, PA14 |
+| 8 MHz crystal | PF0, PF1 |
+| BOOT0, pulled low | PB8 |
+
+Phase-voltage sensing for sensorless start-up is left out to keep the part count down.
