@@ -2,6 +2,7 @@
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from irona.bench import corpus, run, score
@@ -28,18 +29,23 @@ def cmd_run(args) -> int:
     if not boards:
         raise MissingInput("no board matches that tier, family and name")
     results, failed = [], []
-    for i, entry in enumerate(boards, 1):
-        try:
-            results.append(run.route_board(entry, args.jar, args.runs, args.timeout))
-            line = results[-1]
-            print(f"[{i}/{len(boards)}] {entry.folder.name}: clean={line['clean']} "
-                  f"routability={line['routability']} drv={line['drv']}", file=sys.stderr)
-        except MissingInput:
-            raise
-        except Exception as exc:  # one bad board must not end a long run
-            failed.append({"board": entry.folder.name, "error": str(exc)})
-            print(f"[{i}/{len(boards)}] {entry.folder.name}: {exc}", file=sys.stderr)
-        score.dump({"summary": score.summary(results), "boards": results, "failed": failed}, args.out)
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:  # the work is in subprocesses
+        pending = {pool.submit(run.route_board, e, args.jar, args.runs, args.timeout, args.keep): e for e in boards}
+        for i, done in enumerate(as_completed(pending), 1):
+            entry = pending[done]
+            try:
+                line = done.result()
+                results.append(line)
+                said = f"clean={line['clean']} routability={line['routability']} drv={line['drv']}"
+            except MissingInput:
+                pool.shutdown(cancel_futures=True)
+                raise
+            except Exception as exc:  # one bad board must not end a long run
+                failed.append({"board": entry.folder.name, "error": str(exc)})
+                said = str(exc)
+            print(f"[{i}/{len(boards)}] {entry.folder.name}: {said}", file=sys.stderr, flush=True)
+            results.sort(key=lambda r: r["board"])
+            score.dump({"summary": score.summary(results), "boards": results, "failed": failed}, args.out)
     print(json.dumps({**score.summary(results), "failed": len(failed)}))
     return 0
 

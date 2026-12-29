@@ -19,4 +19,6 @@ docker run --rm --user root -v "$PWD:/irona:ro" -v ~/irona-bench:/w -w /irona -e
 - DRC and SES import use stock KiCad 9 instead of the paper's patched engine.
 - The best of five runs is picked by clean pass, routability, errors, vias and length. The paper picks by potential
   gain, which is not computed here yet.
+- KiCad's dangling-track, dangling-via and net-conflict warnings count as violations, as the paper's Table 13 says.
+  `clean_errors_only` in the results leaves them out.
 - Routing only: placement, current, heat and voltage drop are not scored.

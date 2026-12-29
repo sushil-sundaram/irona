@@ -14,17 +14,24 @@ from irona.board import Board
 from irona.contract import MissingInput, scratch_dir
 
 
+# KiCad calls these warnings; the paper counts them with the errors (its Table 13).
+PROMOTED = ("track_dangling", "via_dangling", "net_conflict")
+
+
 def drc_counts(pcb: Path) -> Dict[str, int]:
-    """KiCad's error count and open connections. Zones are not refilled, as in the paper."""
+    """KiCad's error count, promoted warnings and open connections. Zones are not refilled, as in the paper."""
     pcb = Path(pcb).resolve()
     if not pcb.with_suffix(".kicad_pro").exists():
         raise MissingInput(f"{pcb.name} has no .kicad_pro next to it, so its design rules are unknown")
     work = scratch_dir("irona-bench-drc-")
     report = work / "drc.json"
-    args = kicad_cli._cli([pcb.parent, work]) + ["pcb", "drc", "--format", "json", "--severity-error",
+    args = kicad_cli._cli([pcb.parent, work]) + ["pcb", "drc", "--format", "json", "--severity-all",
                                                  "--all-track-errors", "-o", str(report), str(pcb)]
     data = kicad_cli._run(args, report)
-    return {"errors": len(data.get("violations", [])), "unconnected": len(data.get("unconnected_items", []))}
+    found = data.get("violations", [])
+    promoted = [v for v in found if v.get("severity") != "error" and v.get("type") in PROMOTED]
+    return {"errors": sum(v.get("severity") == "error" for v in found), "promoted": len(promoted),
+            "unconnected": len(data.get("unconnected_items", []))}
 
 
 def score(routed: Path, open_before: int) -> Dict[str, Any]:
@@ -33,8 +40,10 @@ def score(routed: Path, open_before: int) -> Dict[str, Any]:
     board = Board(routed)
     left = counts["unconnected"]
     routability = 1.0 if open_before == 0 else max(0.0, (open_before - left) / open_before)
-    return {"clean": left == 0 and counts["errors"] == 0, "routability": round(routability, 4),
-            "drv": counts["errors"] + left, "errors": counts["errors"], "unconnected": left,
+    errors = counts["errors"] + counts.get("promoted", 0)
+    return {"clean": left == 0 and errors == 0, "clean_errors_only": left == 0 and counts["errors"] == 0,
+            "routability": round(routability, 4), "drv": errors + left, "errors": errors,
+            "promoted": counts.get("promoted", 0), "unconnected": left,
             "wirelength_mm": round(sum(t["length_mm"] for t in board.tracks), 2), "vias": len(board.vias)}
 
 
@@ -48,7 +57,7 @@ def summary(results) -> Dict[str, Any]:
     results = list(results)
     if not results:
         return {"boards": 0}
-    keys = ("clean", "routability", "drv", "wirelength_mm", "vias", "seconds")
+    keys = ("clean", "clean_errors_only", "routability", "drv", "wirelength_mm", "vias", "seconds")
     out = {k: round(sum(float(r.get(k, 0)) for r in results) / len(results), 3) for k in keys}
     return {"boards": len(results), **out}
 

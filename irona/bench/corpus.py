@@ -37,6 +37,13 @@ class Entry:
     def board(self) -> Path:
         return self.folder / BOARD_FILE
 
+    @property
+    def router_input(self) -> Optional[Path]:
+        """PCBWorld's own unrouted board for the rule-based routers, with its .dsn and .kicad_pro beside it."""
+        stem = BOARD_FILE.replace(".kicad_pcb", "_unrouted")
+        board = self.folder.parent.with_name(self.folder.parent.name + "_dsn") / self.folder.name / (stem + ".kicad_pcb")
+        return board if all(board.with_suffix(x).exists() for x in (".kicad_pcb", ".dsn", ".kicad_pro")) else None
+
     def families(self) -> List[str]:
         return [f for f, pattern in FAMILIES.items() if re.search(pattern, self.name, re.IGNORECASE)]
 

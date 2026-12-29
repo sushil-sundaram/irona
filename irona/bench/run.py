@@ -40,16 +40,23 @@ def _freerouting(jar: Path, dsn: Path, ses: Path, timeout_s: int) -> str:
     return "ok" if ses.exists() and ses.stat().st_size else "no_output"
 
 
-def route_board(entry: Entry, jar: Path, runs: int = 5, timeout_s: int = TIMEOUT_S) -> Dict[str, Any]:
+def route_board(entry: Entry, jar: Path, runs: int = 5, timeout_s: int = TIMEOUT_S,
+                keep: Path = None) -> Dict[str, Any]:
     """Best of `runs` Freerouting runs on one board. A run that gives nothing scores as the bare board."""
     jar = Path(jar).resolve()
     if not jar.exists():
         raise MissingInput(f"{jar} not found")
     work = scratch_dir("irona-bench-")
-    pro = entry.board.with_suffix(".kicad_pro")
     bare, dsn = work / "bare.kicad_pcb", work / "board.dsn"
-    _exchange(work, "strip", str(entry.board), str(bare), str(dsn))
-    shutil.copy2(pro, bare.with_suffix(".kicad_pro"))  # after the save, which rewrites the project file
+    ready = entry.router_input
+    if ready:  # the files the paper's Freerouting runs read
+        pro = ready.with_suffix(".kicad_pro")
+        shutil.copy2(ready, bare)
+        shutil.copy2(ready.with_suffix(".dsn"), dsn)
+    else:
+        pro = entry.board.with_suffix(".kicad_pro")
+        _exchange(work, "strip", str(entry.board), str(bare), str(dsn))
+    shutil.copy2(pro, bare.with_suffix(".kicad_pro"))  # after any save, which rewrites the project file
     before = score.drc_counts(bare)["unconnected"]
 
     tried: List[Dict[str, Any]] = []
@@ -65,6 +72,12 @@ def route_board(entry: Entry, jar: Path, runs: int = 5, timeout_s: int = TIMEOUT
         shutil.copy2(pro, routed.with_suffix(".kicad_pro"))
         tried.append({**score.score(routed, before), "seconds": seconds, "status": status})
 
-    best = dict(max(tried, key=score.rank))
+    at = max(range(len(tried)), key=lambda i: score.rank(tried[i]))
+    if keep:  # the winning board and its rules, to open in KiCad
+        Path(keep).mkdir(parents=True, exist_ok=True)
+        for ext in (".kicad_pcb", ".kicad_pro"):
+            shutil.copy2(work / f"run{at}{ext}", Path(keep) / f"{entry.folder.name}{ext}")
+    shutil.rmtree(work, ignore_errors=True)
+    best = dict(tried[at])
     best["seconds"] = round(sum(t["seconds"] for t in tried) / len(tried), 2)  # the paper averages time
     return {"board": entry.folder.name, "tier": entry.tier, "pads": entry.pads, "runs": len(tried), **best}

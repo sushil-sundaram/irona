@@ -572,6 +572,8 @@ def main(argv=None) -> int:
     b.add_argument("--names", nargs="+", help="only these boards")
     b.add_argument("--limit", type=int)
     b.add_argument("--runs", type=int, default=5)
+    b.add_argument("--keep", help="folder for each board's best routed result")
+    b.add_argument("--jobs", type=int, default=1, help="boards routed at once (timings suffer above 1)")
     b.add_argument("--timeout", type=int, default=1800, help="seconds per run")
     p.set_defaults(func=cmd_bench)
 
