@@ -1,0 +1,3259 @@
+{
+  "schema": 1,
+  "source": {
+    "tool": "Eeschema 10.0.9",
+    "schematic": "bldc_48v_10a.kicad_sch",
+    "date": "2026-12-29T17:44:04"
+  },
+  "components": [
+    {
+      "ref": "C1",
+      "value": "220uF/100V low ESR",
+      "footprint": "Capacitor_SMD:CP_Elec_16x22",
+      "lib_id": "Device:C_Polarized",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C2",
+      "value": "220uF/100V low ESR",
+      "footprint": "Capacitor_SMD:CP_Elec_16x22",
+      "lib_id": "Device:C_Polarized",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C3",
+      "value": "220uF/100V low ESR",
+      "footprint": "Capacitor_SMD:CP_Elec_16x22",
+      "lib_id": "Device:C_Polarized",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C4",
+      "value": "2.2uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C5",
+      "value": "2.2nF/50V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "BUCK_BST",
+        "2": "BUCK_SW"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C6",
+      "value": "1nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "+5V",
+        "1": "BUCK_RIPPLE"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C7",
+      "value": "180pF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "BUCK_FB",
+        "1": "BUCK_RIPPLE"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C8",
+      "value": "22uF/10V",
+      "footprint": "Capacitor_SMD:C_0805_2012Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+5V",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C9",
+      "value": "22uF/10V",
+      "footprint": "Capacitor_SMD:C_0805_2012Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+5V",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C10",
+      "value": "1uF/16V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+5V",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C11",
+      "value": "1uF/16V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C12",
+      "value": "47nF/100V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "CPH",
+        "2": "CPL"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C13",
+      "value": "1uF/16V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "VBUS",
+        "1": "VCP"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C14",
+      "value": "1uF/16V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VGLS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C15",
+      "value": "1uF/10V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "DVDD",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C16",
+      "value": "100nF/100V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C17",
+      "value": "10uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C18",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C20",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C21",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C22",
+      "value": "100nF/100V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C23",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C24",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C25",
+      "value": "100nF/100V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C26",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C27",
+      "value": "4.7uF/100V",
+      "footprint": "Capacitor_SMD:C_1210_3225Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C28",
+      "value": "100nF/100V",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C30",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C31",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C32",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C33",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C34",
+      "value": "4.7uF",
+      "footprint": "Capacitor_SMD:C_0805_2012Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C35",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C36",
+      "value": "1uF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C37",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "NRST"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C38",
+      "value": "12pF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "OSC_IN"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C39",
+      "value": "12pF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "OSC_OUT"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C40",
+      "value": "1nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS_SENSE"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C41",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "TEMP_BOARD"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C42",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "TEMP_MOTOR"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C43",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C44",
+      "value": "1nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "HALL_A"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C45",
+      "value": "1nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "HALL_B"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C46",
+      "value": "1nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "2": "GND",
+        "1": "HALL_Z"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C50",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+5V",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "C51",
+      "value": "100nF",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "lib_id": "Device:C",
+      "pins": {
+        "1": "+3V3",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "D1",
+      "value": "SMCJ60A",
+      "footprint": "Diode_SMD:D_SMC",
+      "lib_id": "Device:D_TVS",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "A2_2",
+          "type": "passive"
+        },
+        "1": {
+          "name": "A1_1",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "D2",
+      "value": "Status",
+      "footprint": "LED_SMD:LED_0603_1608Metric",
+      "lib_id": "Device:LED",
+      "pins": {
+        "1": "GND",
+        "2": "LED_A"
+      },
+      "pin_info": {
+        "1": {
+          "name": "K_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "A_2",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J1",
+      "value": "48V_In",
+      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+      "lib_id": "Connector_Generic:Conn_01x02",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS"
+      },
+      "pin_info": {
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        },
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J2",
+      "value": "Motor",
+      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-3-5.08_1x03_P5.08mm_Horizontal",
+      "lib_id": "Connector_Generic:Conn_01x03",
+      "pins": {
+        "1": "PHASE_A",
+        "2": "PHASE_B",
+        "3": "PHASE_C"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "Pin_3_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J3",
+      "value": "SWD",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
+      "lib_id": "Connector_Generic:Conn_01x05",
+      "pins": {
+        "1": "+3V3",
+        "5": "GND",
+        "4": "NRST",
+        "3": "SWCLK",
+        "2": "SWDIO"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "5": {
+          "name": "Pin_5_5",
+          "type": "passive"
+        },
+        "4": {
+          "name": "Pin_4_4",
+          "type": "passive"
+        },
+        "3": {
+          "name": "Pin_3_3",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J4",
+      "value": "Motor_NTC",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "lib_id": "Connector_Generic:Conn_01x02",
+      "pins": {
+        "2": "GND",
+        "1": "TEMP_MOTOR"
+      },
+      "pin_info": {
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        },
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J5",
+      "value": "Hall",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
+      "lib_id": "Connector_Generic:Conn_01x05",
+      "pins": {
+        "1": "+5V",
+        "5": "GND",
+        "2": "HALL_IN_A",
+        "3": "HALL_IN_B",
+        "4": "HALL_IN_Z"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "5": {
+          "name": "Pin_5_5",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "Pin_3_3",
+          "type": "passive"
+        },
+        "4": {
+          "name": "Pin_4_4",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J6",
+      "value": "CAN",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+      "lib_id": "Connector_Generic:Conn_01x03",
+      "pins": {
+        "1": "CANH",
+        "2": "CANL",
+        "3": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "Pin_3_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "JP1",
+      "value": "CAN_Term",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "lib_id": "Connector_Generic:Conn_01x02",
+      "pins": {
+        "1": "CANH",
+        "2": "CAN_TERM"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "L1",
+      "value": "47uH >=1.5A",
+      "footprint": "Inductor_SMD:L_Bourns_SRR1260",
+      "lib_id": "Device:L",
+      "pins": {
+        "2": "+5V",
+        "1": "BUCK_SW"
+      },
+      "pin_info": {
+        "2": {
+          "name": "2_2",
+          "type": "passive"
+        },
+        "1": {
+          "name": "1_1",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q1",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GH_A",
+        "1": "PHASE_A",
+        "2": "PHASE_A",
+        "3": "PHASE_A",
+        "5": "VBUS"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q2",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GL_A",
+        "5": "PHASE_A",
+        "1": "SL_A",
+        "2": "SL_A",
+        "3": "SL_A"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q3",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GH_B",
+        "1": "PHASE_B",
+        "2": "PHASE_B",
+        "3": "PHASE_B",
+        "5": "VBUS"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q4",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GL_B",
+        "5": "PHASE_B",
+        "1": "SL_B",
+        "2": "SL_B",
+        "3": "SL_B"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q5",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GH_C",
+        "1": "PHASE_C",
+        "2": "PHASE_C",
+        "3": "PHASE_C",
+        "5": "VBUS"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "Q6",
+      "value": "CSD19532Q5B",
+      "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+      "lib_id": "Transistor_FET:CSD19532Q5B",
+      "pins": {
+        "4": "GL_C",
+        "5": "PHASE_C",
+        "1": "SL_C",
+        "2": "SL_C",
+        "3": "SL_C"
+      },
+      "pin_info": {
+        "4": {
+          "name": "G_4",
+          "type": "input"
+        },
+        "5": {
+          "name": "D_5",
+          "type": "passive"
+        },
+        "1": {
+          "name": "S_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "S_2",
+          "type": "passive"
+        },
+        "3": {
+          "name": "S_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R1",
+      "value": "41.2k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "BUCK_RON",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R2",
+      "value": "158k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+5V",
+        "2": "BUCK_FB"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R3",
+      "value": "49.9k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "BUCK_FB",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R4",
+      "value": "453k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "BUCK_RIPPLE",
+        "1": "BUCK_SW"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R5",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "nFAULT"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R6",
+      "value": "4.7k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "DRV_MISO"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R7",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "DRV_EN",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R10",
+      "value": "5mR 1% 3W",
+      "footprint": "Resistor_SMD:R_2512_6332Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "GND",
+        "1": "SL_A"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R11",
+      "value": "5mR 1% 3W",
+      "footprint": "Resistor_SMD:R_2512_6332Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "GND",
+        "1": "SL_B"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R12",
+      "value": "5mR 1% 3W",
+      "footprint": "Resistor_SMD:R_2512_6332Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "GND",
+        "1": "SL_C"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R15",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "BOOT0",
+        "2": "GND"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R16",
+      "value": "1k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "LED",
+        "2": "LED_A"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R20",
+      "value": "200k 1%",
+      "footprint": "Resistor_SMD:R_0805_2012Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "VBUS",
+        "2": "VBUS_SENSE"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R21",
+      "value": "10k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "GND",
+        "1": "VBUS_SENSE"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R22",
+      "value": "10k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "TEMP_BOARD"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R23",
+      "value": "10k 1%",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "TEMP_MOTOR"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R24",
+      "value": "4.7k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "I2C_SDA"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R25",
+      "value": "4.7k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "I2C_SCL"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R26",
+      "value": "1k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "HALL_A",
+        "1": "HALL_IN_A"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R27",
+      "value": "1k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "HALL_B",
+        "1": "HALL_IN_B"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R28",
+      "value": "1k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "HALL_IN_Z",
+        "2": "HALL_Z"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R29",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "HALL_A"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R30",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "HALL_B"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R31",
+      "value": "10k",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "1": "+3V3",
+        "2": "HALL_Z"
+      },
+      "pin_info": {
+        "1": {
+          "name": "",
+          "type": "passive"
+        },
+        "2": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "R32",
+      "value": "120R",
+      "footprint": "Resistor_SMD:R_1206_3216Metric",
+      "lib_id": "Device:R",
+      "pins": {
+        "2": "CANL",
+        "1": "CAN_TERM"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "TH1",
+      "value": "10k NTC",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "lib_id": "Device:Thermistor_NTC",
+      "pins": {
+        "2": "GND",
+        "1": "TEMP_BOARD"
+      },
+      "pin_info": {
+        "2": {
+          "name": "",
+          "type": "passive"
+        },
+        "1": {
+          "name": "",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "U1",
+      "value": "LM5164",
+      "footprint": "Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.1mm_ThermalVias",
+      "lib_id": "Regulator_Switching:LM5164DDA",
+      "pins": {
+        "7": "BUCK_BST",
+        "5": "BUCK_FB",
+        "4": "BUCK_RON",
+        "8": "BUCK_SW",
+        "1": "GND",
+        "9": "GND",
+        "2": "VBUS",
+        "3": "VBUS",
+        "6": "unconnected-(U1-PGOOD-Pad6)"
+      },
+      "pin_info": {
+        "7": {
+          "name": "BST_7",
+          "type": "passive"
+        },
+        "5": {
+          "name": "FB_5",
+          "type": "input"
+        },
+        "4": {
+          "name": "RON_4",
+          "type": "passive"
+        },
+        "8": {
+          "name": "SW_8",
+          "type": "power_out"
+        },
+        "1": {
+          "name": "GND_1",
+          "type": "power_in"
+        },
+        "9": {
+          "name": "EP_9",
+          "type": "passive"
+        },
+        "2": {
+          "name": "VIN_2",
+          "type": "power_in"
+        },
+        "3": {
+          "name": "EN/UVLO_3",
+          "type": "input"
+        },
+        "6": {
+          "name": "PGOOD_6",
+          "type": "open_collector+no_connect"
+        }
+      }
+    },
+    {
+      "ref": "U2",
+      "value": "TLV75533",
+      "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+      "lib_id": "Regulator_Linear:TLV75533PDBV",
+      "pins": {
+        "5": "+3V3",
+        "1": "+5V",
+        "3": "+5V",
+        "2": "GND",
+        "4": "unconnected-(U2-NC-Pad4)"
+      },
+      "pin_info": {
+        "5": {
+          "name": "OUT_5",
+          "type": "power_out"
+        },
+        "1": {
+          "name": "IN_1",
+          "type": "power_in"
+        },
+        "3": {
+          "name": "EN_3",
+          "type": "input"
+        },
+        "2": {
+          "name": "GND_2",
+          "type": "power_in"
+        },
+        "4": {
+          "name": "NC_4",
+          "type": "no_connect"
+        }
+      }
+    },
+    {
+      "ref": "U3",
+      "value": "DRV8353S",
+      "footprint": "Package_DFN_QFN:Texas_RHA0040B_VQFN-40-1EP_6x6mm_P0.5mm_EP4.15x4.15mm_ThermalVias",
+      "lib_id": "irona_generated:drv8353s",
+      "pins": {
+        "24": "+3V3",
+        "2": "CPH",
+        "1": "CPL",
+        "30": "DRV_CS",
+        "31": "DRV_EN",
+        "27": "DRV_MISO",
+        "28": "DRV_MOSI",
+        "29": "DRV_SCK",
+        "38": "DVDD",
+        "6": "GH_A",
+        "15": "GH_B",
+        "16": "GH_C",
+        "8": "GL_A",
+        "13": "GL_B",
+        "18": "GL_C",
+        "10": "GND",
+        "11": "GND",
+        "20": "GND",
+        "25": "GND",
+        "39": "GND",
+        "41": "GND",
+        "23": "ISENSE_A",
+        "22": "ISENSE_B",
+        "21": "ISENSE_C",
+        "7": "PHASE_A",
+        "14": "PHASE_B",
+        "17": "PHASE_C",
+        "32": "PWM_AH",
+        "33": "PWM_AL",
+        "34": "PWM_BH",
+        "35": "PWM_BL",
+        "36": "PWM_CH",
+        "37": "PWM_CL",
+        "9": "SL_A",
+        "12": "SL_B",
+        "19": "SL_C",
+        "3": "VBUS",
+        "4": "VBUS",
+        "5": "VCP",
+        "40": "VGLS",
+        "26": "nFAULT"
+      },
+      "pin_info": {
+        "24": {
+          "name": "VREF_24",
+          "type": "passive"
+        },
+        "2": {
+          "name": "CPH_2",
+          "type": "passive"
+        },
+        "1": {
+          "name": "CPL_1",
+          "type": "passive"
+        },
+        "30": {
+          "name": "nSCS_30",
+          "type": "passive"
+        },
+        "31": {
+          "name": "ENABLE_31",
+          "type": "passive"
+        },
+        "27": {
+          "name": "SDO_27",
+          "type": "passive"
+        },
+        "28": {
+          "name": "SDI_28",
+          "type": "passive"
+        },
+        "29": {
+          "name": "SCLK_29",
+          "type": "passive"
+        },
+        "38": {
+          "name": "DVDD_38",
+          "type": "passive"
+        },
+        "6": {
+          "name": "GHA_6",
+          "type": "passive"
+        },
+        "15": {
+          "name": "GHB_15",
+          "type": "passive"
+        },
+        "16": {
+          "name": "GHC_16",
+          "type": "passive"
+        },
+        "8": {
+          "name": "GLA_8",
+          "type": "passive"
+        },
+        "13": {
+          "name": "GLB_13",
+          "type": "passive"
+        },
+        "18": {
+          "name": "GLC_18",
+          "type": "passive"
+        },
+        "10": {
+          "name": "SNA_10",
+          "type": "passive"
+        },
+        "11": {
+          "name": "SNB_11",
+          "type": "passive"
+        },
+        "20": {
+          "name": "SNC_20",
+          "type": "passive"
+        },
+        "25": {
+          "name": "AGND_25",
+          "type": "passive"
+        },
+        "39": {
+          "name": "GND_39",
+          "type": "passive"
+        },
+        "41": {
+          "name": "PAD_41",
+          "type": "passive"
+        },
+        "23": {
+          "name": "SOA_23",
+          "type": "passive"
+        },
+        "22": {
+          "name": "SOB_22",
+          "type": "passive"
+        },
+        "21": {
+          "name": "SOC_21",
+          "type": "passive"
+        },
+        "7": {
+          "name": "SHA_7",
+          "type": "passive"
+        },
+        "14": {
+          "name": "SHB_14",
+          "type": "passive"
+        },
+        "17": {
+          "name": "SHC_17",
+          "type": "passive"
+        },
+        "32": {
+          "name": "INHA_32",
+          "type": "passive"
+        },
+        "33": {
+          "name": "INLA_33",
+          "type": "passive"
+        },
+        "34": {
+          "name": "INHB_34",
+          "type": "passive"
+        },
+        "35": {
+          "name": "INLB_35",
+          "type": "passive"
+        },
+        "36": {
+          "name": "INHC_36",
+          "type": "passive"
+        },
+        "37": {
+          "name": "INLC_37",
+          "type": "passive"
+        },
+        "9": {
+          "name": "SPA_9",
+          "type": "passive"
+        },
+        "12": {
+          "name": "SPB_12",
+          "type": "passive"
+        },
+        "19": {
+          "name": "SPC_19",
+          "type": "passive"
+        },
+        "3": {
+          "name": "VM_3",
+          "type": "passive"
+        },
+        "4": {
+          "name": "VDRAIN_4",
+          "type": "passive"
+        },
+        "5": {
+          "name": "VCP_5",
+          "type": "passive"
+        },
+        "40": {
+          "name": "VGLS_40",
+          "type": "passive"
+        },
+        "26": {
+          "name": "nFAULT_26",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "U4",
+      "value": "STM32G431CBT6",
+      "footprint": "Package_QFP:LQFP-48_7x7mm_P0.5mm",
+      "lib_id": "MCU_ST_STM32G4:STM32G431CBTx",
+      "pins": {
+        "1": "+3V3",
+        "20": "+3V3",
+        "21": "+3V3",
+        "24": "+3V3",
+        "36": "+3V3",
+        "48": "+3V3",
+        "45": "BOOT0",
+        "33": "CAN_RX",
+        "34": "CAN_TX",
+        "14": "DRV_CS",
+        "16": "DRV_EN",
+        "41": "DRV_MISO",
+        "42": "DRV_MOSI",
+        "40": "DRV_SCK",
+        "19": "GND",
+        "23": "GND",
+        "35": "GND",
+        "47": "GND",
+        "43": "HALL_A",
+        "44": "HALL_B",
+        "22": "HALL_Z",
+        "39": "I2C_SCL",
+        "46": "I2C_SDA",
+        "8": "ISENSE_A",
+        "9": "ISENSE_B",
+        "10": "ISENSE_C",
+        "18": "LED",
+        "7": "NRST",
+        "5": "OSC_IN",
+        "6": "OSC_OUT",
+        "30": "PWM_AH",
+        "27": "PWM_AL",
+        "31": "PWM_BH",
+        "28": "PWM_BL",
+        "32": "PWM_CH",
+        "29": "PWM_CL",
+        "38": "SWCLK",
+        "37": "SWDIO",
+        "12": "TEMP_BOARD",
+        "13": "TEMP_MOTOR",
+        "11": "VBUS_SENSE",
+        "26": "nFAULT",
+        "15": "unconnected-(U4-PA7-Pad15)",
+        "17": "unconnected-(U4-PB1-Pad17)",
+        "25": "unconnected-(U4-PB11-Pad25)",
+        "2": "unconnected-(U4-PC13-Pad2)",
+        "3": "unconnected-(U4-PC14-Pad3)",
+        "4": "unconnected-(U4-PC15-Pad4)"
+      },
+      "pin_info": {
+        "1": {
+          "name": "VBAT_1",
+          "type": "power_in"
+        },
+        "20": {
+          "name": "VREF+_20",
+          "type": "input"
+        },
+        "21": {
+          "name": "VDDA_21",
+          "type": "power_in"
+        },
+        "24": {
+          "name": "VDD_24",
+          "type": "power_in"
+        },
+        "36": {
+          "name": "VDD_36",
+          "type": "power_in"
+        },
+        "48": {
+          "name": "VDD_48",
+          "type": "power_in"
+        },
+        "45": {
+          "name": "PB8_45",
+          "type": "bidirectional"
+        },
+        "33": {
+          "name": "PA11_33",
+          "type": "bidirectional"
+        },
+        "34": {
+          "name": "PA12_34",
+          "type": "bidirectional"
+        },
+        "14": {
+          "name": "PA6_14",
+          "type": "bidirectional"
+        },
+        "16": {
+          "name": "PB0_16",
+          "type": "bidirectional"
+        },
+        "41": {
+          "name": "PB4_41",
+          "type": "bidirectional"
+        },
+        "42": {
+          "name": "PB5_42",
+          "type": "bidirectional"
+        },
+        "40": {
+          "name": "PB3_40",
+          "type": "bidirectional"
+        },
+        "19": {
+          "name": "VSSA_19",
+          "type": "power_in"
+        },
+        "23": {
+          "name": "VSS_23",
+          "type": "power_in"
+        },
+        "35": {
+          "name": "VSS_35",
+          "type": "passive"
+        },
+        "47": {
+          "name": "VSS_47",
+          "type": "passive"
+        },
+        "43": {
+          "name": "PB6_43",
+          "type": "bidirectional"
+        },
+        "44": {
+          "name": "PB7_44",
+          "type": "bidirectional"
+        },
+        "22": {
+          "name": "PB10_22",
+          "type": "bidirectional"
+        },
+        "39": {
+          "name": "PA15_39",
+          "type": "bidirectional"
+        },
+        "46": {
+          "name": "PB9_46",
+          "type": "bidirectional"
+        },
+        "8": {
+          "name": "PA0_8",
+          "type": "bidirectional"
+        },
+        "9": {
+          "name": "PA1_9",
+          "type": "bidirectional"
+        },
+        "10": {
+          "name": "PA2_10",
+          "type": "bidirectional"
+        },
+        "18": {
+          "name": "PB2_18",
+          "type": "bidirectional"
+        },
+        "7": {
+          "name": "PG10_7",
+          "type": "bidirectional"
+        },
+        "5": {
+          "name": "PF0_5",
+          "type": "bidirectional"
+        },
+        "6": {
+          "name": "PF1_6",
+          "type": "bidirectional"
+        },
+        "30": {
+          "name": "PA8_30",
+          "type": "bidirectional"
+        },
+        "27": {
+          "name": "PB13_27",
+          "type": "bidirectional"
+        },
+        "31": {
+          "name": "PA9_31",
+          "type": "bidirectional"
+        },
+        "28": {
+          "name": "PB14_28",
+          "type": "bidirectional"
+        },
+        "32": {
+          "name": "PA10_32",
+          "type": "bidirectional"
+        },
+        "29": {
+          "name": "PB15_29",
+          "type": "bidirectional"
+        },
+        "38": {
+          "name": "PA14_38",
+          "type": "bidirectional"
+        },
+        "37": {
+          "name": "PA13_37",
+          "type": "bidirectional"
+        },
+        "12": {
+          "name": "PA4_12",
+          "type": "bidirectional"
+        },
+        "13": {
+          "name": "PA5_13",
+          "type": "bidirectional"
+        },
+        "11": {
+          "name": "PA3_11",
+          "type": "bidirectional"
+        },
+        "26": {
+          "name": "PB12_26",
+          "type": "bidirectional"
+        },
+        "15": {
+          "name": "PA7_15",
+          "type": "bidirectional+no_connect"
+        },
+        "17": {
+          "name": "PB1_17",
+          "type": "bidirectional+no_connect"
+        },
+        "25": {
+          "name": "PB11_25",
+          "type": "bidirectional+no_connect"
+        },
+        "2": {
+          "name": "PC13_2",
+          "type": "bidirectional+no_connect"
+        },
+        "3": {
+          "name": "PC14_3",
+          "type": "bidirectional+no_connect"
+        },
+        "4": {
+          "name": "PC15_4",
+          "type": "bidirectional+no_connect"
+        }
+      }
+    },
+    {
+      "ref": "U5",
+      "value": "SHT40",
+      "footprint": "Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad",
+      "lib_id": "Sensor_Humidity:SHT4x",
+      "pins": {
+        "3": "+3V3",
+        "4": "GND",
+        "2": "I2C_SCL",
+        "1": "I2C_SDA"
+      },
+      "pin_info": {
+        "3": {
+          "name": "VDD_3",
+          "type": "power_in"
+        },
+        "4": {
+          "name": "VSS_4",
+          "type": "power_in"
+        },
+        "2": {
+          "name": "SCL_2",
+          "type": "input"
+        },
+        "1": {
+          "name": "SDA_1",
+          "type": "bidirectional"
+        }
+      }
+    },
+    {
+      "ref": "U6",
+      "value": "TCAN1051HGV",
+      "footprint": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+      "lib_id": "Interface_CAN_LIN:TJA1051T-3",
+      "pins": {
+        "5": "+3V3",
+        "3": "+5V",
+        "7": "CANH",
+        "6": "CANL",
+        "4": "CAN_RX",
+        "1": "CAN_TX",
+        "2": "GND",
+        "8": "GND"
+      },
+      "pin_info": {
+        "5": {
+          "name": "VIO_5",
+          "type": "power_in"
+        },
+        "3": {
+          "name": "VCC_3",
+          "type": "power_in"
+        },
+        "7": {
+          "name": "CANH_7",
+          "type": "bidirectional"
+        },
+        "6": {
+          "name": "CANL_6",
+          "type": "bidirectional"
+        },
+        "4": {
+          "name": "RXD_4",
+          "type": "output"
+        },
+        "1": {
+          "name": "TXD_1",
+          "type": "input"
+        },
+        "2": {
+          "name": "GND_2",
+          "type": "power_in"
+        },
+        "8": {
+          "name": "S_8",
+          "type": "input"
+        }
+      }
+    },
+    {
+      "ref": "Y1",
+      "value": "8MHz",
+      "footprint": "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm",
+      "lib_id": "Device:Crystal_GND24",
+      "pins": {
+        "2": "GND",
+        "4": "GND",
+        "1": "OSC_IN",
+        "3": "OSC_OUT"
+      },
+      "pin_info": {
+        "2": {
+          "name": "G_2",
+          "type": "passive"
+        },
+        "4": {
+          "name": "G_4",
+          "type": "passive"
+        },
+        "1": {
+          "name": "1_1",
+          "type": "passive"
+        },
+        "3": {
+          "name": "3_3",
+          "type": "passive"
+        }
+      }
+    }
+  ],
+  "nets": [
+    {
+      "name": "+3V3",
+      "pins": [
+        "C11.1",
+        "C18.1",
+        "C30.1",
+        "C31.1",
+        "C32.1",
+        "C33.1",
+        "C34.1",
+        "C35.1",
+        "C36.1",
+        "C43.1",
+        "C51.1",
+        "J3.1",
+        "R22.1",
+        "R23.1",
+        "R24.1",
+        "R25.1",
+        "R29.1",
+        "R30.1",
+        "R31.1",
+        "R5.1",
+        "R6.1",
+        "U2.5",
+        "U3.24",
+        "U4.1",
+        "U4.20",
+        "U4.21",
+        "U4.24",
+        "U4.36",
+        "U4.48",
+        "U5.3",
+        "U6.5"
+      ]
+    },
+    {
+      "name": "+5V",
+      "pins": [
+        "C10.1",
+        "C50.1",
+        "C6.2",
+        "C8.1",
+        "C9.1",
+        "J5.1",
+        "L1.2",
+        "R2.1",
+        "U2.1",
+        "U2.3",
+        "U6.3"
+      ]
+    },
+    {
+      "name": "BOOT0",
+      "pins": [
+        "R15.1",
+        "U4.45"
+      ]
+    },
+    {
+      "name": "BUCK_BST",
+      "pins": [
+        "C5.1",
+        "U1.7"
+      ]
+    },
+    {
+      "name": "BUCK_FB",
+      "pins": [
+        "C7.2",
+        "R2.2",
+        "R3.1",
+        "U1.5"
+      ]
+    },
+    {
+      "name": "BUCK_RIPPLE",
+      "pins": [
+        "C6.1",
+        "C7.1",
+        "R4.2"
+      ]
+    },
+    {
+      "name": "BUCK_RON",
+      "pins": [
+        "R1.1",
+        "U1.4"
+      ]
+    },
+    {
+      "name": "BUCK_SW",
+      "pins": [
+        "C5.2",
+        "L1.1",
+        "R4.1",
+        "U1.8"
+      ]
+    },
+    {
+      "name": "CANH",
+      "pins": [
+        "J6.1",
+        "JP1.1",
+        "U6.7"
+      ]
+    },
+    {
+      "name": "CANL",
+      "pins": [
+        "J6.2",
+        "R32.2",
+        "U6.6"
+      ]
+    },
+    {
+      "name": "CAN_RX",
+      "pins": [
+        "U4.33",
+        "U6.4"
+      ]
+    },
+    {
+      "name": "CAN_TERM",
+      "pins": [
+        "JP1.2",
+        "R32.1"
+      ]
+    },
+    {
+      "name": "CAN_TX",
+      "pins": [
+        "U4.34",
+        "U6.1"
+      ]
+    },
+    {
+      "name": "CPH",
+      "pins": [
+        "C12.1",
+        "U3.2"
+      ]
+    },
+    {
+      "name": "CPL",
+      "pins": [
+        "C12.2",
+        "U3.1"
+      ]
+    },
+    {
+      "name": "DRV_CS",
+      "pins": [
+        "U3.30",
+        "U4.14"
+      ]
+    },
+    {
+      "name": "DRV_EN",
+      "pins": [
+        "R7.1",
+        "U3.31",
+        "U4.16"
+      ]
+    },
+    {
+      "name": "DRV_MISO",
+      "pins": [
+        "R6.2",
+        "U3.27",
+        "U4.41"
+      ]
+    },
+    {
+      "name": "DRV_MOSI",
+      "pins": [
+        "U3.28",
+        "U4.42"
+      ]
+    },
+    {
+      "name": "DRV_SCK",
+      "pins": [
+        "U3.29",
+        "U4.40"
+      ]
+    },
+    {
+      "name": "DVDD",
+      "pins": [
+        "C15.1",
+        "U3.38"
+      ]
+    },
+    {
+      "name": "GH_A",
+      "pins": [
+        "Q1.4",
+        "U3.6"
+      ]
+    },
+    {
+      "name": "GH_B",
+      "pins": [
+        "Q3.4",
+        "U3.15"
+      ]
+    },
+    {
+      "name": "GH_C",
+      "pins": [
+        "Q5.4",
+        "U3.16"
+      ]
+    },
+    {
+      "name": "GL_A",
+      "pins": [
+        "Q2.4",
+        "U3.8"
+      ]
+    },
+    {
+      "name": "GL_B",
+      "pins": [
+        "Q4.4",
+        "U3.13"
+      ]
+    },
+    {
+      "name": "GL_C",
+      "pins": [
+        "Q6.4",
+        "U3.18"
+      ]
+    },
+    {
+      "name": "GND",
+      "pins": [
+        "C1.2",
+        "C10.2",
+        "C11.2",
+        "C14.2",
+        "C15.2",
+        "C16.2",
+        "C17.2",
+        "C18.2",
+        "C2.2",
+        "C20.2",
+        "C21.2",
+        "C22.2",
+        "C23.2",
+        "C24.2",
+        "C25.2",
+        "C26.2",
+        "C27.2",
+        "C28.2",
+        "C3.2",
+        "C30.2",
+        "C31.2",
+        "C32.2",
+        "C33.2",
+        "C34.2",
+        "C35.2",
+        "C36.2",
+        "C37.2",
+        "C38.2",
+        "C39.2",
+        "C4.2",
+        "C40.2",
+        "C41.2",
+        "C42.2",
+        "C43.2",
+        "C44.2",
+        "C45.2",
+        "C46.2",
+        "C50.2",
+        "C51.2",
+        "C8.2",
+        "C9.2",
+        "D1.2",
+        "D2.1",
+        "J1.2",
+        "J3.5",
+        "J4.2",
+        "J5.5",
+        "J6.3",
+        "R1.2",
+        "R10.2",
+        "R11.2",
+        "R12.2",
+        "R15.2",
+        "R21.2",
+        "R3.2",
+        "R7.2",
+        "TH1.2",
+        "U1.1",
+        "U1.9",
+        "U2.2",
+        "U3.10",
+        "U3.11",
+        "U3.20",
+        "U3.25",
+        "U3.39",
+        "U3.41",
+        "U4.19",
+        "U4.23",
+        "U4.35",
+        "U4.47",
+        "U5.4",
+        "U6.2",
+        "U6.8",
+        "Y1.2",
+        "Y1.4"
+      ]
+    },
+    {
+      "name": "HALL_A",
+      "pins": [
+        "C44.1",
+        "R26.2",
+        "R29.2",
+        "U4.43"
+      ]
+    },
+    {
+      "name": "HALL_B",
+      "pins": [
+        "C45.1",
+        "R27.2",
+        "R30.2",
+        "U4.44"
+      ]
+    },
+    {
+      "name": "HALL_IN_A",
+      "pins": [
+        "J5.2",
+        "R26.1"
+      ]
+    },
+    {
+      "name": "HALL_IN_B",
+      "pins": [
+        "J5.3",
+        "R27.1"
+      ]
+    },
+    {
+      "name": "HALL_IN_Z",
+      "pins": [
+        "J5.4",
+        "R28.1"
+      ]
+    },
+    {
+      "name": "HALL_Z",
+      "pins": [
+        "C46.1",
+        "R28.2",
+        "R31.2",
+        "U4.22"
+      ]
+    },
+    {
+      "name": "I2C_SCL",
+      "pins": [
+        "R25.2",
+        "U4.39",
+        "U5.2"
+      ]
+    },
+    {
+      "name": "I2C_SDA",
+      "pins": [
+        "R24.2",
+        "U4.46",
+        "U5.1"
+      ]
+    },
+    {
+      "name": "ISENSE_A",
+      "pins": [
+        "U3.23",
+        "U4.8"
+      ]
+    },
+    {
+      "name": "ISENSE_B",
+      "pins": [
+        "U3.22",
+        "U4.9"
+      ]
+    },
+    {
+      "name": "ISENSE_C",
+      "pins": [
+        "U3.21",
+        "U4.10"
+      ]
+    },
+    {
+      "name": "LED",
+      "pins": [
+        "R16.1",
+        "U4.18"
+      ]
+    },
+    {
+      "name": "LED_A",
+      "pins": [
+        "D2.2",
+        "R16.2"
+      ]
+    },
+    {
+      "name": "NRST",
+      "pins": [
+        "C37.1",
+        "J3.4",
+        "U4.7"
+      ]
+    },
+    {
+      "name": "OSC_IN",
+      "pins": [
+        "C38.1",
+        "U4.5",
+        "Y1.1"
+      ]
+    },
+    {
+      "name": "OSC_OUT",
+      "pins": [
+        "C39.1",
+        "U4.6",
+        "Y1.3"
+      ]
+    },
+    {
+      "name": "PHASE_A",
+      "pins": [
+        "J2.1",
+        "Q1.1",
+        "Q1.2",
+        "Q1.3",
+        "Q2.5",
+        "U3.7"
+      ]
+    },
+    {
+      "name": "PHASE_B",
+      "pins": [
+        "J2.2",
+        "Q3.1",
+        "Q3.2",
+        "Q3.3",
+        "Q4.5",
+        "U3.14"
+      ]
+    },
+    {
+      "name": "PHASE_C",
+      "pins": [
+        "J2.3",
+        "Q5.1",
+        "Q5.2",
+        "Q5.3",
+        "Q6.5",
+        "U3.17"
+      ]
+    },
+    {
+      "name": "PWM_AH",
+      "pins": [
+        "U3.32",
+        "U4.30"
+      ]
+    },
+    {
+      "name": "PWM_AL",
+      "pins": [
+        "U3.33",
+        "U4.27"
+      ]
+    },
+    {
+      "name": "PWM_BH",
+      "pins": [
+        "U3.34",
+        "U4.31"
+      ]
+    },
+    {
+      "name": "PWM_BL",
+      "pins": [
+        "U3.35",
+        "U4.28"
+      ]
+    },
+    {
+      "name": "PWM_CH",
+      "pins": [
+        "U3.36",
+        "U4.32"
+      ]
+    },
+    {
+      "name": "PWM_CL",
+      "pins": [
+        "U3.37",
+        "U4.29"
+      ]
+    },
+    {
+      "name": "SL_A",
+      "pins": [
+        "Q2.1",
+        "Q2.2",
+        "Q2.3",
+        "R10.1",
+        "U3.9"
+      ]
+    },
+    {
+      "name": "SL_B",
+      "pins": [
+        "Q4.1",
+        "Q4.2",
+        "Q4.3",
+        "R11.1",
+        "U3.12"
+      ]
+    },
+    {
+      "name": "SL_C",
+      "pins": [
+        "Q6.1",
+        "Q6.2",
+        "Q6.3",
+        "R12.1",
+        "U3.19"
+      ]
+    },
+    {
+      "name": "SWCLK",
+      "pins": [
+        "J3.3",
+        "U4.38"
+      ]
+    },
+    {
+      "name": "SWDIO",
+      "pins": [
+        "J3.2",
+        "U4.37"
+      ]
+    },
+    {
+      "name": "TEMP_BOARD",
+      "pins": [
+        "C41.1",
+        "R22.2",
+        "TH1.1",
+        "U4.12"
+      ]
+    },
+    {
+      "name": "TEMP_MOTOR",
+      "pins": [
+        "C42.1",
+        "J4.1",
+        "R23.2",
+        "U4.13"
+      ]
+    },
+    {
+      "name": "VBUS",
+      "pins": [
+        "C1.1",
+        "C13.2",
+        "C16.1",
+        "C17.1",
+        "C2.1",
+        "C20.1",
+        "C21.1",
+        "C22.1",
+        "C23.1",
+        "C24.1",
+        "C25.1",
+        "C26.1",
+        "C27.1",
+        "C28.1",
+        "C3.1",
+        "C4.1",
+        "D1.1",
+        "J1.1",
+        "Q1.5",
+        "Q3.5",
+        "Q5.5",
+        "R20.1",
+        "U1.2",
+        "U1.3",
+        "U3.3",
+        "U3.4"
+      ]
+    },
+    {
+      "name": "VBUS_SENSE",
+      "pins": [
+        "C40.1",
+        "R20.2",
+        "R21.1",
+        "U4.11"
+      ]
+    },
+    {
+      "name": "VCP",
+      "pins": [
+        "C13.1",
+        "U3.5"
+      ]
+    },
+    {
+      "name": "VGLS",
+      "pins": [
+        "C14.1",
+        "U3.40"
+      ]
+    },
+    {
+      "name": "nFAULT",
+      "pins": [
+        "R5.2",
+        "U3.26",
+        "U4.26"
+      ]
+    },
+    {
+      "name": "unconnected-(U1-PGOOD-Pad6)",
+      "pins": [
+        "U1.6"
+      ]
+    },
+    {
+      "name": "unconnected-(U2-NC-Pad4)",
+      "pins": [
+        "U2.4"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PA7-Pad15)",
+      "pins": [
+        "U4.15"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PB1-Pad17)",
+      "pins": [
+        "U4.17"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PB11-Pad25)",
+      "pins": [
+        "U4.25"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PC13-Pad2)",
+      "pins": [
+        "U4.2"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PC14-Pad3)",
+      "pins": [
+        "U4.3"
+      ]
+    },
+    {
+      "name": "unconnected-(U4-PC15-Pad4)",
+      "pins": [
+        "U4.4"
+      ]
+    }
+  ],
+  "power_flags": [
+    "+5V",
+    "GND",
+    "VBUS"
+  ],
+  "notes": {}
+}

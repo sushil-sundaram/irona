@@ -1,0 +1,12 @@
+# `irona board init` makes a 4-layer board from this and circuit.json. Order it with 2 oz outer copper.
+size = [110.0, 90.0]
+layers = 4
+holes = { footprint = "MountingHole:MountingHole_3.2mm_M3", inset = 4.0 }
+
+[[zone]]
+net = "GND"
+layers = ["F.Cu", "In1.Cu", "B.Cu"]
+
+[[zone]]
+net = "VBUS"
+layers = ["In2.Cu"]

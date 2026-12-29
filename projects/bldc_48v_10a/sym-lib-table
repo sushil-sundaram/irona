@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "irona_generated")(type "KiCad")(uri "${KIPRJMOD}/libraries/symbols/irona_generated.kicad_sym")(options "")(descr "Generated from circuit.toml"))
+)
