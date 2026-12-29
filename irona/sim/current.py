@@ -2,8 +2,8 @@
 
 Judged: tracks and vias that carry a path's whole current (every route from source to load runs through them), and,
 where the net has a filled zone, whether a wide enough path of copper joins the two pads on one layer (pour.py).
-Parallel tracks, groups of vias and paths that change layer through zones share the current in a way not modelled
-here, so they are not."""
+Both outer layers are counted when each alone has a path for half the current. Other parallel copper and groups of
+vias share the current in a way not modelled here, so they are not judged."""
 
 import math
 from pathlib import Path
@@ -40,7 +40,7 @@ def crossing(board, x: Dict[str, Any], rise_c: float, outer_oz: float) -> Option
     if not all(n in poured for n in layers):
         return None
     need = select.width_for(x["current_a"], rise_c, outer_oz)
-    vias = [v for v in board.vias if v["net_name"] == x["net"] and set(layers) <= set(v["copper_layers"])]
+    vias = holes(board, x["net"])
     best = {"need_mm": need, "count": 0, "enough": False, "wide": False}
     for group in pour.via_groups(vias):
         box = (min(v["at"][0] - v["size"] / 2 for v in group), min(v["at"][1] - v["size"] / 2 for v in group),
@@ -57,6 +57,45 @@ def crossing(board, x: Dict[str, Any], rise_c: float, outer_oz: float) -> Option
         if found["enough"]:
             break
     return best
+
+
+def holes(board, net: str) -> List[Dict[str, Any]]:
+    """What takes a net's current from one outer layer to the other: its vias and its plated through pads."""
+    outer = {"F.Cu", "B.Cu"}
+    found = [v for v in board.vias if v["net_name"] == net and outer <= set(v["copper_layers"])]
+    found += [{"at": p["at"], "size": min(p["box"][2] - p["box"][0], p["box"][3] - p["box"][1]), "drill": p["drill"],
+               "copper_layers": p["copper_layers"]} for p in board.pads
+              if p["net_name"] == net and p.get("drill", 0) > 0 and outer <= set(p["copper_layers"])]
+    return found
+
+
+def carries(board, x: Dict[str, Any], amps: float, rise_c: float, oz: float, layer: str) -> Optional[float]:
+    """The width of copper on `layer` that carries `amps` between the path's pads, if there is such a path. A pad that
+    is only on the other outer layer is reached through holes that together carry `amps`. None otherwise."""
+    need = select.width_for(amps, rise_c, oz)
+    groups = [g for g in pour.via_groups(holes(board, x["net"]))
+              if sum(via_current(v["drill"], rise_c) for v in g) >= amps]
+
+    def reach(name):  # the pad itself on `layer`, or the nearest hole groups that bring the current there
+        pads = [p for p in board.pads if f"{p['fp_ref']}.{p['num']}" == name]
+        if any(layer in p["copper_layers"] for p in pads):
+            return [name]
+        other = next((n for n in ("F.Cu", "B.Cu") if n != layer and any(n in p["copper_layers"] for p in pads)), None)
+        found = []
+        if other:
+            at = pads[0]["at"]
+            for g in sorted(groups, key=lambda g: min(math.dist(v["at"], at) for v in g)):
+                box = (min(v["at"][0] - v["size"] / 2 for v in g), min(v["at"][1] - v["size"] / 2 for v in g),
+                       max(v["at"][0] + v["size"] / 2 for v in g), max(v["at"][1] + v["size"] / 2 for v in g))
+                array = {"box": box, "net_name": x["net"], "copper_layers": ["F.Cu", "B.Cu"]}
+                if pour.wide_path(board, name, array, need, other):
+                    found.append(array)
+                    if len(found) == 3:
+                        break
+        return found
+
+    ends = reach(x["from"]), reach(x["to"])
+    return need if any(pour.wide_path(board, a, b, need, layer) for a in ends[0] for b in ends[1]) else None
 
 
 def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
@@ -105,6 +144,24 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
             row.update(wide_path_layer=on)
             findings.append(finding(x["net"], "CURRENT_OK", "suggested",
                                     f"{path}: a path of copper at least {judged[on][1]:.2f} mm wide joins them on {on}."))
+            rows.append(row)
+            continue
+        text = None
+        if judged or narrow:  # not on the pads' own layer alone: the other outer layer, or both together
+            outer_layers = ("F.Cu", "B.Cu")
+            for layer in outer_layers:
+                width = carries(board, x, amps, rise_c, outer_oz, layer)
+                if width:
+                    text = f"copper at least {width:.2f} mm wide on {layer}, reached through holes, joins them."
+                    break
+            if not text:
+                halves = [carries(board, x, amps / 2, rise_c, outer_oz, layer) for layer in outer_layers]
+                if all(halves):
+                    row.update(shared_layers=2)
+                    text = (f"copper at least {halves[0]:.2f} mm wide on each outer layer joins them, taking the "
+                            f"layers to carry half each.")
+        if text:
+            findings.append(finding(x["net"], "CURRENT_OK", "suggested", f"{path}: {text}"))
             rows.append(row)
             continue
         if narrow:
