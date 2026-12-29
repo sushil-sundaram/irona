@@ -9,6 +9,8 @@ The plugin's window has one tab per job:
 | **Checks** | Design-rule check of the board (track, pad and via clearance, drill, annular ring, courtyard overlap, edge clearance, unconnected items) and electrical-rule check of every schematic sheet. |
 | **Place** | Preview where `irona place` would put the parts, then accept or clear. |
 | **Route critical** | Preview the tracks `irona route critical` would add, then accept or clear. |
+| **Power copper** | Check that each current path in `sim.toml` is wide enough; preview and accept the copper pours it needs. |
+| **Layout search** | Try many placements, route each and list the best. |
 | **Simulator** | DC IR drop and current density per net, a lumped thermal hotspot estimate, and microstrip impedance per routed trace. |
 | **Review** | SI/PI review against IPC-2221/2222/2223/6012, plus a circuit review covering power rails, regulators, EMC pre-compliance and JLCPCB/PCBWay DFM. |
 | **Docs** | Design report PDF, schematic PDF, Gerbers and drill files, BOM and placement CSVs, a fabrication ZIP and an index page. |
@@ -29,7 +31,7 @@ The screenshots below show the earlier separate windows; the same controls are n
 - Python 3.11 or later for the CLI; no third-party packages are required
 - `kicad-cli` for Gerber, drill and schematic PDF export, `circuit export`, `sch`, `bom`, `drc --kicad`, `erc --kicad` and routing. It is found on `PATH`, inside the KiCad Flatpak, or via `flatpak run`. Without it `docs` reports those outputs as skipped, and the other commands say it is missing.
 - KiCad's Python (`pcbnew`, native or Flatpak) for `board init`, `place` and `route`
-- Only for the commands that use them: [SimCraft](https://github.com/sushil-sundaram/simcraft) (`sim dc|thermal|emi`), ngspice (`spice`), Java 21 or newer and the routers from `route install` (`route`), and KiBot, Docker or Podman (the extra `docs` outputs)
+- Only for the commands that use them: [SimCraft](https://github.com/sushil-sundaram/simcraft) (`sim dc|thermal|emi`), ngspice (`spice`), the routers and Java runtime from `route install` (`route`, `search`), and KiBot, Docker or Podman (the extra `docs` outputs)
 
 ## Installation
 
@@ -54,10 +56,12 @@ Restart the PCB Editor, or choose **Tools → External Plugins → Refresh Plugi
 The **Irona** button opens one window with a tab for each job. It works from the files on disk, so save the board and schematic first. Outputs are written to `<project>/irona-out/`.
 
 - **Checks** — the minimum clearance and drill size start at the project's rule packs' values; change one to override it, then select **Run** (DRC and ERC).
-- **Place** and **Route critical** — **Preview** draws the proposal on `User.9` (the comments layer where the board has `User.9` switched off) without changing anything. **Accept** applies it to the open board, which you then check and save; an accepted placement is also written to an `[accepted]` table in `placement.toml`, which `irona place` holds to until you delete it. **Clear preview** removes the drawing. These need `circuit.json`, and routing needs `irona route install`.
+- **Place** and **Route critical** — **Preview** draws the proposal on `User.9` (the comments layer where the board has `User.9` switched off) without changing anything. **Accept** applies it to the open board, which you then check and save; an accepted placement is also written to an `[accepted]` table in `placement.toml`, which `irona place` holds to until you delete it (Ctrl+Z in KiCad takes the table back with the parts, while KiCad stays open). **Clear preview** removes the drawing. These need `circuit.json`, and routing needs `irona route install`.
 - **Simulator** — enter the load current for each supply net and the dissipation of each power component, set the ambient temperature and limits, then select **Run**. Inputs are saved to `<project>/irona-sim.json` and reused by the CLI and the design report.
 - **Review** — runs the SI/PI and circuit reviews; results can be filtered by severity, and the circuit review's Markdown report is available from **Open report**.
 - **Docs** — select **Generate**. Double-click a result row to open that file. KiBot's outputs need `irona docs` in a terminal when KiCad runs as a Flatpak.
+- **Power copper** — **Check widths** judges each current path of `sim.toml` on the saved board (`irona sim current`). **Preview** and **Accept** work out and add the copper pours heavy paths need (`irona route pours`). **Edit sim.toml** opens the file, writing a commented example first if there is none.
+- **Layout search** — runs `irona search` beside KiCad: many placements, each routed and scored, listed best first. It can take an hour, carries on if the window is closed and stops when KiCad quits (Flatpak). Double-click a layout to open its folder; the open board is never changed. **Install routing tools** appears when something is missing.
 
 ## MCP server
 
@@ -282,7 +286,7 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 `route pours` (run it first) adds a filled pour for each `[[load]]` in `sim.toml` that needs more than 1 mm of copper (`--min-width`), and keeps it only if a wide enough path runs through the fill and KiCad finds no new error. Pads join these pours solid. Pads on different outer layers get a pour on each and an array of vias between them, sized from the current.
 
-`route install` downloads the pinned versions to `~/.local/share/irona` (`IRONA_HOME`); Freerouting also needs Java 21 or newer, and `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
+`route install` downloads the pinned versions, with a Java runtime for Freerouting, to `~/.local/share/irona` (`IRONA_HOME`); `--orthoroute` adds CUDA libraries for an NVIDIA GPU. Routers only see a copy of the board: tracks and vias are all that come back. The routers get the net classes but not `.kicad_dru` rules (a mains clearance, say): when the result breaks more of those than the board did before, nothing is written. Route such nets by hand first and lock them.
 
 OrthoRoute is made for very large backplanes; its author advises against ordinary boards. It does not see existing copper (clashing nets are given to Freerouting) and uses blind or buried vias, which not every fab makes.
 

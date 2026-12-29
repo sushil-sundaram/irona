@@ -4,6 +4,9 @@
 url = "https://github.com/freerouting/freerouting/releases/download/v2.6.0/freerouting-2.6.0.jar"
 sha256 = "a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729"
 
+[java]  # a Java 25 runtime from PyPI, for Freerouting; works inside KiCad's Flatpak sandbox
+packages = ["jdk4py==25.0.5.1"]
+
 [krt]  # https://github.com/drandyhaas/KiCadRoutingTools (MIT)
 version = "0.24.19"
 url = "https://github.com/drandyhaas/KiCadRoutingTools/releases/download/v0.24.19/KiCadRoutingTools-0.24.19.zip"
