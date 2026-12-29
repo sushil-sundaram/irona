@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -95,6 +95,12 @@ class TestUpdate(Library):
         info = parts.update(source.as_uri())
         self.assertEqual(info["parts"], 3)
         self.assertEqual(len(parts.search([])), 3)
+
+    def test_no_source_is_built_in(self):
+        """The user declined the community database Irona used to download by default (2026-12-29)."""
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            cli.main(["parts", "update"])
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_a_bad_download_keeps_the_old_library(self):
         self.install()

@@ -170,7 +170,7 @@ def cmd_parts(args) -> int:
 
     try:
         if args.action == "update":
-            out = parts.update(args.url or parts.SOURCE_URL)
+            out = parts.update(args.url)
         elif args.action == "datasheet":
             out = {"file": str(parts.datasheet(args.number))}
         elif args.action == "get":
@@ -490,8 +490,8 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("parts", help="the local JLCPCB/LCSC parts library, with datasheet links")
     parts_sub = p.add_subparsers(dest="action", required=True)
-    a = parts_sub.add_parser("update", help="download the library (about 1 GB)")
-    a.add_argument("--url", help="another jlcparts-format SQLite file (a URL, file:// included)")
+    a = parts_sub.add_parser("update", help="make a database the parts library")
+    a.add_argument("--url", required=True, help="a jlcparts-format SQLite file (a URL, file:// included)")
     a = parts_sub.add_parser("search", help="find parts that match every word")
     a.add_argument("words", nargs="*")
     a.add_argument("--package", help="exact package, e.g. 0603 or LQFP-48")

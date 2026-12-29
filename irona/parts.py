@@ -1,9 +1,8 @@
 """The local parts library: the JLCPCB/LCSC catalogue on this computer, with datasheet links.
 
-`irona parts update` downloads one SQLite file in the jlcparts format (github.com/yaqwsx/jlcparts) to
-`$IRONA_PARTS` or `~/.local/share/irona/parts`. Searching it needs no network and no keys. The default file is
-the in-stock subset (5 or more in stock) published by github.com/CDFER/jlcpcb-parts-database. Stock and prices
-are as old as the download.
+`irona parts update --url URL` takes one SQLite file in the jlcparts format (github.com/yaqwsx/jlcparts) into
+`$IRONA_PARTS` or `~/.local/share/irona/parts`. No source is built in: whose data to use is the user's choice.
+Searching it needs no network and no keys. Stock and prices are as old as the file.
 """
 
 import json
@@ -19,7 +18,6 @@ from urllib.request import Request, urlopen
 
 from irona.contract import MissingInput
 
-SOURCE_URL = "https://cdfer.github.io/jlcpcb-parts-database/jlcpcb-components.sqlite3"
 USER_AGENT = "irona"
 _COLUMNS = ("lcsc", "mfr", "manufacturer", "package", "category", "subcategory", "library_type", "preferred",
             "description", "datasheet", "stock", "price", "attributes")
@@ -40,7 +38,7 @@ def _open(url: str):
 
 
 # ---------------------------------------------------------------------- download
-def update(url: str = SOURCE_URL) -> Dict[str, Any]:
+def update(url: str) -> Dict[str, Any]:
     """Download a jlcparts-format database and make it the library. The old one stays until the new one reads."""
     target = db_path()
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -66,7 +64,7 @@ def update(url: str = SOURCE_URL) -> Dict[str, Any]:
 def _connect() -> sqlite3.Connection:
     path = db_path()
     if not path.exists():
-        raise MissingInput(f"No parts library at {path}. Run `irona parts update` to download it.")
+        raise MissingInput(f"No parts library at {path}. Run `irona parts update --url URL` with a jlcparts-format database.")
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     return db

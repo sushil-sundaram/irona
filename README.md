@@ -98,7 +98,7 @@ python3 -m irona route auto PROJECT [--router auto|freerouting|orthoroute] [--dr
 python3 -m irona versions
 python3 -m irona routable PROJECT
 python3 -m irona facts get MPN [FIELD] | facts check PROJECT
-python3 -m irona parts update [--url URL]                    # download the parts library (about 1 GB)
+python3 -m irona parts update --url URL                      # make a database the parts library
 python3 -m irona parts search WORD ... [--package P] [--min-stock N] [--basic] [--attr NAME=TEXT]
 python3 -m irona parts get C12345|MPN [--online] | parts datasheet C12345|MPN
 python3 -m irona review PROJECT [--summary | --check NAME] [--stage unplaced|placed|routed]
@@ -130,7 +130,7 @@ A review finding you have judged and accept is set aside in `.kicad-happy.json` 
 
 ### Parts and datasheet library
 
-`parts update` downloads the JLCPCB/LCSC catalogue as one SQLite file to `~/.local/share/irona/parts` (or `$IRONA_PARTS`). By default it is the subset with 5 or more in stock that [jlcpcb-parts-database](https://github.com/CDFER/jlcpcb-parts-database) builds from [jlcparts](https://github.com/yaqwsx/jlcparts); it needs no account or key. `search` and `get` then work offline and print the datasheet link with each part. Stock and prices are as old as the download (`library_age_days`). `datasheet` saves one part's PDF under the library folder. The MCP server offers the same library as `search_parts` and `get_part`.
+`parts update --url URL` copies a JLCPCB/LCSC parts database in the [jlcparts](https://github.com/yaqwsx/jlcparts) SQLite format to `~/.local/share/irona/parts` (or `$IRONA_PARTS`); a local file is given as a `file://` URL. Irona does not come with a source. `search` and `get` then work offline and print the datasheet link with each part. Stock and prices are as old as the database (`library_age_days`). `datasheet` saves one part's PDF under the library folder. The MCP server offers the same library as `search_parts` and `get_part`.
 
 `get --online` also asks DigiKey and Mouser, with your own keys: `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`, and `MOUSER_SEARCH_API_KEY`. Their answers are shown under each supplier's name and are not saved, because Mouser's API terms do not allow storing them.
 
