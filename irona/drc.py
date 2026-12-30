@@ -11,6 +11,7 @@ Checks a .kicad_pcb against manufacturing limits:
 The board is read by `irona.board.Board` (an S-expression parser), so KiCad 10's tab-indented files work.
 """
 
+import json
 import math
 import logging
 from pathlib import Path
@@ -39,6 +40,15 @@ def _pad_polygon(pad: Dict[str, Any]) -> List[Point]:
     from irona.board import transform
     w, h = pad["size"]
     return [transform((sx * w / 2, sy * h / 2), pad["at"], pad["angle"]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+
+def _pad_outline(pad: Dict[str, Any]) -> Tuple[List[Point], float]:
+    """(polygon, r): the pad's copper is everything within r of the polygon. Round, oval and rounded pads get their
+    true outline; any other shape counts as its full rectangle."""
+    w, h = pad["size"]
+    ratio = {"circle": 0.5, "oval": 0.5, "roundrect": min(pad["rratio"], 0.5)}.get(pad["shape"], 0.0)
+    r = ratio * min(w, h)
+    return _pad_polygon({**pad, "size": (w - 2 * r, h - 2 * r)}), r
 
 
 def _segment_polygon_distance(a: Point, b: Point, poly: Sequence[Point]) -> float:
@@ -109,6 +119,20 @@ class DRCEngine:
 
         pro, _ = project_files(self.board_path.parent) if any(self.board_path.parent.glob("*.kicad_pro")) else (None, None)
         self._classes, self._class_patterns = netclass_values(pro)
+        self._assigned: Dict[str, List[str]] = {}
+        if pro and pro.exists():
+            try:
+                nets = json.loads(pro.read_text(encoding="utf-8")).get("net_settings") or {}
+            except ValueError:
+                nets = {}
+            for net, names in (nets.get("netclass_assignments") or {}).items():
+                self._assigned[net] = [names] if isinstance(names, str) else list(names or [])
+        # KiCad lets a custom clearance rule replace net class clearances. Irona's rules file has one for every
+        # net, and a second one for each class that asks for more than the Default class.
+        dru = project_files(self.board_path.parent)[1]
+        governed = dru.exists() and 'rule "irona: copper clearance' in dru.read_text(encoding="utf-8")
+        self._usual_clearance = (float(self._classes.get("Default", {}).get("clearance") or 0.0)
+                                 if governed else 0.0)
         self._clr_cache: Dict[Tuple[str, str, bool], float] = {}
 
         self.nets: Dict[int, str] = self.board.nets
@@ -150,7 +174,9 @@ class DRCEngine:
             ipc = 0.0
             if self.rules.spacing_tables:
                 ipc = self.rules.ipc_spacing(volts, self.rules.config.get("outer_column" if outer else "inner_column"))
-            classes = [self._classes.get(self.netclass(n), {}).get("clearance") or 0.0 for n in (net_a, net_b) if n]
+            classes = [self._classes.get(c, {}).get("clearance") or 0.0
+                       for n in (net_a, net_b) if n for c in [self.netclass(n), *self._assigned.get(n, [])]]
+            classes = [c for c in classes if c > self._usual_clearance + 1e-9]
             self._clr_cache[key] = max([self.base_clearance[side], ipc] + classes)
         return self._clr_cache[key]
 
@@ -223,7 +249,7 @@ class DRCEngine:
                                           t1["start"], f"{t1['net_name']}/{t2['net_name']}"))
 
         pad_grid = Grid(max(1.0, reach * 10))
-        polys = [_pad_polygon(p) for p in self.pads]
+        outlines = [_pad_outline(p) for p in self.pads]
         for k, p in enumerate(self.pads):
             pad_grid.add(k, p["box"])
         for t in self.tracks:
@@ -232,7 +258,8 @@ class DRCEngine:
                 if t["layer"] not in p["copper_layers"] or t["net_id"] == p["net_id"]:
                     continue
                 clr = self.clearance(t["net_name"], p["net_name"], self._outer(t["layer"]))
-                gap = _segment_polygon_distance(t["start"], t["end"], polys[k]) - t["width"] / 2
+                poly, r = outlines[k]
+                gap = _segment_polygon_distance(t["start"], t["end"], poly) - r - t["width"] / 2
                 if gap < clr - EPS:
                     out.append(_violation("TRACK_TO_PAD_CLEARANCE",
                                           f"Clearance between track '{t['net_name']}' and pad {p['fp_ref']}.{p['num']} '{p['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
@@ -249,7 +276,7 @@ class DRCEngine:
                 if not common:
                     continue
                 clr = self.clearance(p["net_name"], q["net_name"], any(self._outer(layer) for layer in common))
-                gap = _polygon_distance(polys[k], polys[m])
+                gap = _polygon_distance(outlines[k][0], outlines[m][0]) - outlines[k][1] - outlines[m][1]
                 if gap < clr - EPS:
                     out.append(_violation("PAD_TO_PAD_CLEARANCE",
                                           f"Clearance between pad {p['fp_ref']}.{p['num']} '{p['net_name']}' and pad {q['fp_ref']}.{q['num']} '{q['net_name']}' ({gap:.3f}mm) violates minimum ({clr:.2f}mm).",
@@ -307,7 +334,8 @@ class DRCEngine:
             clr = self.min_edge_clearance["outer" if any(self._outer(x) for x in p["copper_layers"]) else "inner"]
             if clr is None:
                 continue
-            gap = min(_segment_polygon_distance(a, b, _pad_polygon(p)) for a, b in edges)
+            poly, r = _pad_outline(p)
+            gap = min(_segment_polygon_distance(a, b, poly) for a, b in edges) - r
             if gap < clr - EPS:
                 out.append(_violation("BOARD_EDGE_CLEARANCE",
                                       f"Pad {p['fp_ref']}.{p['num']} is {gap:.2f}mm from the board edge (Min: {clr:.2f}mm).",
@@ -445,7 +473,7 @@ def _touch(a, b) -> bool:
             return _polygon_distance(va[0], vb[0]) <= tol
         if kb == "seg":
             return _segment_polygon_distance(vb[0], vb[1], va[0]) <= vb[2] + tol
-        return any(point_in_polygon(p, vb[0]) for p in va[0] + [_centre(va[0])])
+        return _polygon_distance(va[0], vb[0]) <= tol  # a thermal spoke may reach a pad's side and no corner
     if ka == "seg":
         if kb == "seg":
             return segment_segment_distance(va[0], va[1], vb[0], vb[1]) <= va[2] + vb[2] + tol
@@ -453,5 +481,4 @@ def _touch(a, b) -> bool:
     return _polygon_distance(va[0], vb[0]) <= tol  # zone-zone
 
 
-def _centre(poly: Sequence[Point]) -> Point:
-    return (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+

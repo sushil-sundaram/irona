@@ -220,7 +220,8 @@ def resolve(symbol: Symbol, pins: Dict[str, str]) -> Dict[str, str]:
     for key, net in pins.items():
         hits = [key] if key in numbers else [p.number for p in symbol.pins if p.name == key]
         if not hits:
-            problems.append(f"there is no pin '{key}'")
+            have = ", ".join(f"{p.number} {p.name}".rstrip(" ~") for p in symbol.pins)
+            problems.append(f"there is no pin '{key}' (the pins are {have})")
         for n in hits:
             if out.get(n, net) != net:
                 problems.append(f"pin {n} is given two nets")

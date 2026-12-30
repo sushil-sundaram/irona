@@ -1,5 +1,6 @@
 """Finding footprints and reading what placement needs from them: the courtyard box and the pad centres."""
 
+import difflib
 import math
 import os
 import re
@@ -68,7 +69,10 @@ def find(fpid: str, project_dir: Path) -> Path:
         if (folder / f"{name}.kicad_mod").is_file():
             return folder / f"{name}.kicad_mod"
     if any(folder.is_dir() for folder in libraries):
-        raise FootprintMissing(f"footprint {fpid} is not in its library")
+        names = [p.stem for folder in libraries for p in folder.glob("*.kicad_mod")]
+        close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
+        raise FootprintMissing(f"footprint {fpid} is not in its library"
+                               + (f"; close names: {', '.join(close)}" if close else ""))
     raise FootprintMissing(f"footprint library '{nick}' is neither in fp-lib-table nor installed with KiCad")
 
 

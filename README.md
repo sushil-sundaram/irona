@@ -276,6 +276,18 @@ For the sample the KiBot files are `ibom/buck_12v_3v3-ibom.html`, `renders/buck_
 
 `irona routable PROJECT` needs a placed board and no router. It lists each rule area's restrictions as KiCad loads them (KiCad takes a missing `tracks` or `vias` entry as *not allowed*), pads that no track can leave, nets whose pads are cut off from each other on every layer, and straight cuts across the board that more nets must cross than tracks fit, naming the rule area, pad or edge in the way. An error holds even at the narrowest track and clearance the board allows; what only fails at a net class's own width is a warning, as is anything a copper zone might join. Existing tracks are ignored, and vias are taken to go through the whole board. Finding nothing is not a promise that a router will finish.
 
+### Circuit to factory files
+
+```bash
+irona build PROJECT --out result.json
+```
+
+`PROJECT` holds `circuit.toml`, `board.toml` and, if wanted, `placement.toml`, `routing.toml`, `sim.toml` and `rules/project.toml`. The command draws the schematic (or carries the model's changes into the one there), makes the board (or keeps the one there, with its outline, areas and fixed parts), routes many layouts, gives the footprints the schematic's fields, moves the reference labels clear of pads and edges (hiding one that has no clear place), and takes the best layout on which KiCad's ERC and DRC, compared with the schematic and with every rule at least at its default, report nothing, warnings included. It then runs the current check (and the SimCraft DC and thermal runs when SimCraft is installed; the result says which ran) and writes Gerbers, drill, positions, BOM and schematic PDF to `irona-out/build/factory/`.
+
+A symbol, pin or footprint that does not exist is reported with the close names, or the pins the symbol has. Pins are compared with the stored datasheet facts (`facts/`) where there are any, and parts with no `MPN` are listed.
+
+The project's files change only when all of that passes; what they replace is kept in `irona-out/build-backup/`. Otherwise they are left as they were, the findings say why, and `data.finished` in the result file is false (exit code 0 only means the command ran). `--fresh` draws the schematic and board again from the input files. While it runs, `irona-out/build/progress.json` (or `--progress FILE`) is replaced after each step and each layout: step, layouts routed and passed, the best board so far, seconds, and `running`, `finished`, `failed` or `stopped`. Interrupting or terminating the command ends the routers too.
+
 ### Layout search
 
 `irona search PROJECT` tries many placements (simulated annealing against a quick wire-length, power-loop and crossing estimate), routes the best different ones with the same routers as `route critical` and `route auto` (after adding a via at each surface pad of a poured net), joins solidly to its pour any pad the pour reaches with only one thermal spoke (named in the report), checks each with KiCad's DRC and ranks them against `irona place`'s own placement. The board is not changed: every layout is a project copy under `irona-out/layout-search/`, with `report.md` and a picture of each. `--candidates` sets how many are routed (default 40). `--shrink` first looks for the smallest rectangular outline on which a layout still routes with no DRC errors, then searches on that size; it will not go so small that the part powers in `sim.toml` would warm the board by more than `--max-rise` (a rough figure, not a thermal simulation). Parts in `placement.toml` stay where it puts them: fixed parts do not move and edge parts only slide along their edge. It suits small two and four layer boards. A layout only counts if every current path in `sim.toml` stays inside its `max_drop_mv` (tracks are widened to suit, up to 1.5 mm) and a step-down supply is kept together: a short switch node, a tight power loop and output capacitors beside the inductor. The score weights power-loop, switch-node and critical-net length, voltage drop, total track and vias; it does not simulate EMI or heat, so look over a layout before you use it.
@@ -366,7 +378,7 @@ python3 -m irona docs projects/buck_12v_3v3
 
 Results from the built-in models below (`irona sim PROJECT`, the Simulator tab, `sim thermal --quick` and the design review) are first-order engineering estimates intended to catch problems early. They do not replace field-solver or FEM analysis; `sim dc`, `sim thermal` and `sim emi` use SimCraft for that, with the limits described above.
 
-- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper.
+- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper. A loaded net without such a track is "not judged" and the result is `INCOMPLETE`, which `--check` does not accept; `irona sim dc` also solves zones.
 - **Thermal** — natural-convection lumped model over the board outline (Edge.Cuts), with a 1.35 hotspot factor.
 - **Impedance** — IPC-2141 surface microstrip formula, assuming 1.5 mm FR-4 and 1 oz copper.
 - **Design review** — switching regulators are found from board connectivity (an IC sharing a net with an inductor); the hot loop is measured to the input capacitor nearest the IC's supply pin. Boards without one skip those checks.

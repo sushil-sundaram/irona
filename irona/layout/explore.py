@@ -8,9 +8,9 @@ import random
 import re
 import shutil
 import sys
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from irona import kicad_cli, rules
 from irona.board import Board
@@ -128,9 +128,11 @@ def _widen(folder: Path, pcb: Path) -> None:
     for net, width in need.items():
         if width > float(default.get("track_width") or 0.25):
             name = f"drop_{net}"
+            classes[:] = [c for c in classes if c.get("name") != name]  # a board built before has it already
             classes.append(dict(default, name=name, track_width=width))
             had = assigned.get(net) or []
-            assigned[net] = ([had] if isinstance(had, str) else list(had)) + [name]
+            had = [had] if isinstance(had, str) else list(had)
+            assigned[net] = [n for n in had if n != name] + [name]
     nets["netclass_assignments"] = assigned
     pro.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -434,7 +436,8 @@ def _progress(text: str) -> None:
 
 def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, jobs: int = 0, seed: int = 1,
         steps: int = 6000, out: Optional[Path] = None, shrink: bool = False,
-        max_rise: float = 40.0) -> Tuple[Findings, Dict[str, Any]]:
+        max_rise: float = 40.0,
+        on_layout: Optional[Callable[[Dict[str, Any], int], None]] = None) -> Tuple[Findings, Dict[str, Any]]:
     project, name, data = _project(project_dir)
     pcb = project / f"{name}.kicad_pcb"
     if not pcb.exists():
@@ -462,9 +465,15 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                         edges=sc.edges)
     if shrink and _fixed_outline(sc):
         return [finding(pcb.name, "OUTLINE_FIXED", "your_call", f"--shrink cannot be used: {_fixed_outline(sc)}.")], {}
-    if first.unplaced:
-        return [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")
-                for r in first.unplaced], {}
+    no_room = [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")
+               for r in first.unplaced]
+    if no_room and shrink:
+        return no_room, {}
+    # Irona's own placer goes part by part and can give up on a board that does have a layout: the search then
+    # starts from random throws, with the parts it left over somewhere in the middle.
+    start = dict(first.positions)
+    for r in first.unplaced:
+        start[r] = ((sc.area[0] + sc.area[2]) / 2, (sc.area[1] + sc.area[3]) / 2, 0)
 
     if out.exists():
         shutil.rmtree(out)
@@ -475,25 +484,34 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     if shrink:
         _progress("finding the smallest board")
         watts, _ = heat(project, job.board)
-        size, sizes = _shrink(project, bare, out, data, sc, first.positions, job.zone_nets, critical, seed, steps, jobs,
+        size, sizes = _shrink(project, bare, out, data, sc, start, job.zone_nets, critical, seed, steps, jobs,
                               watts, max_rise)
         board = _resized(bare, sc, *size)
         target = scene(project, board, data)
     _progress("placing parts")
     with ProcessPoolExecutor(max_workers=jobs) as workers:
-        found = _search(workers, target, first.positions, job.zone_nets, critical, pool, seed, steps)
+        found = _search(workers, target, start, job.zone_nets, critical, pool, seed, steps)
     chosen = [p for _, p in search.pick(found, candidates)]
     # layout 00 is Irona's own placement on the board's own outline: what every score is measured against
-    todo = [(0, first.positions, bare, sc)] + [(i, p, board, target) for i, p in enumerate(chosen, 1)]
+    todo = [(i, p, board, target) for i, p in enumerate(chosen, 1)]
+    if not first.unplaced:
+        todo.insert(0, (0, first.positions, bare, sc))
+    if not todo:
+        return no_room, {}
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
         results = []
         _progress(f"routed 0 of {len(todo)} layouts")
-        for r in workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo):
-            results.append(r)
+        routing = [workers.submit(_layout, t[0], t[1], project, t[2], out, data, critical, t[3]) for t in todo]
+        for done in as_completed(routing):
+            results.append(done.result())
             _progress(f"routed {len(results)} of {len(todo)} layouts")
+            if on_layout:
+                on_layout(done.result(), len(todo))
+        results.sort(key=lambda r: r["layout"])
 
-    base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
+    base = next((r for r in results if r["layout"] == 0 and "total_mm" in r),
+                next((r for r in results if r["ok"]), {}))
     ranked = rank(results, base)
     current = None
     if Board(pcb).tracks:

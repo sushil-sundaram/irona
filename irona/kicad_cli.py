@@ -83,13 +83,15 @@ def _finding(v: Dict[str, Any], code_prefix: str) -> Dict[str, Any]:
                    v.get("description", ""), at=at)
 
 
-def drc(pcb: Path, refill_zones: bool = True) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def drc(pcb: Path, refill_zones: bool = True, parity: bool = False) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """KiCad DRC of a board: (findings, data)."""
     pcb = Path(pcb).resolve()
     work = scratch_dir("irona-kicad-drc-")
     report = work / "drc.json"
     cli = _cli([pcb.parent, work])
     args = cli + ["pcb", "drc", "--format", "json", "--units", "mm", "--severity-all", "-o", str(report)]
+    if parity:
+        args.append("--schematic-parity")
     checked, stale = pcb, False
     if refill_zones:
         if _has_refill(tuple(cli)):

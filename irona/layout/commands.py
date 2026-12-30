@@ -167,14 +167,18 @@ def board_init(project_dir: Path, force: bool = False, dry_run: bool = False) ->
     if not pro.exists() and (work / f"{name}.kicad_pro").exists():
         shutil.copy2(work / f"{name}.kicad_pro", pro)
     if not pro.exists():  # KiCad's Python writes none; without it the rule files are ignored
-        default = {"name": "Default", "clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
-        pro.write_text(json.dumps({"meta": {"filename": pro.name, "version": 3},
-                                   "net_settings": {"classes": [default]}}, indent=2) + "\n", encoding="utf-8")
+        write_project_file(pro)
     findings += _build_rules(project_dir, cfg.layers)
     findings.append(finding(pcb.name, "BOARD_WRITTEN", "suggested",
                             f"Wrote a {width:g} x {height:g} mm, {cfg.layers}-layer board with {len(parts)} "
                             f"footprints. Run `irona place` next."))
     return findings, info
+
+
+def write_project_file(pro: Path) -> None:
+    default = {"name": "Default", "clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
+    pro.write_text(json.dumps({"meta": {"filename": pro.name, "version": 3},
+                               "net_settings": {"classes": [default]}}, indent=2) + "\n", encoding="utf-8")
 
 
 def _build_rules(project_dir: Path, layers: int) -> Findings:

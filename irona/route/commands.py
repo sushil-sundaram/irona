@@ -262,7 +262,8 @@ def _freerouting(job: Job, passes: int = MAX_PASSES) -> Optional[Findings]:
     job.edit("dsn", dsn=str(dsn))
     dsn.write_text(keep_planes(dsn.read_text(encoding="utf-8")), encoding="utf-8")
     limit = int(job.cfg["time_limit_s"])
-    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "-de", str(dsn), "-do", str(ses), "-mp", str(passes),
+    cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "--usage_and_diagnostic_data.disable_analytics=true",
+           "-de", str(dsn), "-do", str(ses), "-mp", str(passes),
            "--router.automatic_neckdown=false",  # no thinner than the rules
            f"--router.copper_to_edge_clearance_um={round(job.rules['edge_clearance'] * 1000)}",
            f"--router.job_timeout={limit // 3600:02}:{limit % 3600 // 60:02}:{limit % 60:02}"]

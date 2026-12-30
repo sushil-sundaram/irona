@@ -157,6 +157,38 @@ class TestDRCUsesPacks(unittest.TestCase):
         self.assertEqual([v["rule"] for v in r["violations"]], ["TRACK_TO_TRACK_CLEARANCE"])
         self.assertIn("0.40mm", r["violations"][0]["description"])
 
+    def test_a_rules_file_replaces_the_default_class_clearance(self):
+        # 0.199 mm: under the Default class's 0.2, over the rules file's 0.15. KiCad passes it.
+        board = self._two_nets(0.199)
+        pro = board.parent / "b.kicad_pro"
+        pro.write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}))
+        self.assertEqual(DRCEngine(board).run_drc()["error_count"], 1)  # no rules file: the class holds
+        kicad_files.build(board.parent, rules.load(board.parent))
+        self.assertEqual(DRCEngine(board).run_drc()["error_count"], 0)
+
+    def test_a_wider_class_still_holds_beside_a_rules_file(self):
+        board = self._two_nets(0.3)
+        (board.parent / "b.kicad_pro").write_text(json.dumps({"net_settings": {
+            "classes": [{"name": "Default", "clearance": 0.2}, {"name": "Mains", "clearance": 4.0}],
+            "netclass_assignments": {"B": ["Mains"]}}}))
+        kicad_files.build(board.parent, rules.load(board.parent))
+        dru = (board.parent / "b.kicad_dru").read_text()
+        self.assertIn("A.hasNetclass('Mains') || B.hasNetclass('Mains')", dru)
+        self.assertIn("(constraint clearance (min 4mm))", dru)
+        self.assertEqual(DRCEngine(board).run_drc()["error_count"], 1)
+
+    def test_a_thermal_spoke_that_reaches_only_a_pads_side_connects_it(self):
+        def pad(ref, x):
+            return (f'\t(footprint "R" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}")\n'
+                    f'\t\t(pad "1" smd rect (at 0 0) (size 2 2) (layers "F.Cu") (net "GND")))\n')
+
+        # a zone outline of two thin spokes' worth of copper: it enters each pad's side, covering no corner or centre
+        points = "".join(f"(xy {x} {y})" for x, y in ((5.8, 4.9), (14.2, 4.9), (14.2, 5.1), (5.8, 5.1)))
+        zone = (f'\t(zone (net "GND") (layer "F.Cu") (polygon (pts {points}))\n'
+                f'\t\t(filled_polygon (layer "F.Cu") (pts {points})))\n')
+        board = _board(pad("R1", 5) + pad("R2", 15) + zone)
+        self.assertEqual(DRCEngine(board).unconnected(), {})
+
     def test_override_is_reported(self):
         r = DRCEngine(self._two_nets(0.3), min_clearance_mm=0.5).run_drc()
         self.assertEqual(r["overrides"], {"min_clearance_mm": 0.5})
@@ -186,6 +218,28 @@ class TestKiCadAppliesInnerRules(unittest.TestCase):
         (d / "b.kicad_pro").write_text(json.dumps({"board": {"design_settings": {"rules": board_minimums or {}}}}))
         (d / "b.kicad_dru").write_text(kicad_files.render_dru(rules.load(d, layers=4)))
         return kicad_cli.drc(d / "b.kicad_pcb")[0]
+
+    def test_kicad_and_irona_agree_on_class_clearances(self):
+        from irona import kicad_cli
+        d = _project_with()
+        self.addCleanup(shutil.rmtree, d, True)
+        tracks = "".join(f'(segment (start 5 {y}) (end 25 {y}) (width 0.2) (layer "F.Cu") (net {n}))'
+                         for n, y in ((1, 5), (2, 5.399), (3, 10), (4, 11)))  # gaps of 0.199 and 0.8 mm
+        (d / "b.kicad_pcb").write_text(
+            '(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")'
+            ' (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))'
+            ' (net 0 "") (net 1 "A") (net 2 "B") (net 3 "L") (net 4 "N")'
+            ' (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))'
+            + tracks + ")")
+        (d / "b.kicad_pro").write_text(json.dumps({"net_settings": {
+            "classes": [{"name": "Default", "clearance": 0.2}, {"name": "Mains", "clearance": 4.0}],
+            "netclass_patterns": [{"netclass": "Mains", "pattern": "L"}]}}))
+        kicad_files.build(d, rules.load(d))
+        theirs = [f["ref"] for f in kicad_cli.drc(d / "b.kicad_pcb")[0] if f["code"] == "KICAD_CLEARANCE"]
+        ours = [v["item"] for v in DRCEngine(d / "b.kicad_pcb").run_drc()["violations"] if "CLEARANCE" in v["rule"]]
+        self.assertEqual(len(theirs), 1, theirs)
+        self.assertIn("[L]", theirs[0])
+        self.assertEqual(ours, ["L/N"])
 
     def test_inner_edge_clearance_only_applies_to_inner_copper(self):
         # one track per layer, 0.22 mm from the board edge: enough on outer layers (0.20), not on inner (0.25)
