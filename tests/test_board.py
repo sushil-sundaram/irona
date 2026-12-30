@@ -94,6 +94,27 @@ class TestDRCGeometry(unittest.TestCase):
         r = DRCEngine(_board(_part("R1", 10, 10) + _part("R2", 14.5, 10))).run_drc()
         self.assertNotIn("COURTYARD_OVERLAP", {v["rule"] for v in r["violations"]})
 
+    def test_round_and_rounded_pads_keep_their_corners_free(self):
+        # Pad 2 of R1 is 0.8 x 0.9 mm at (11, 10). A track passes its corner diagonally.
+        def rules(shape, shift, extra=""):
+            part = _part("R1", 10, 10).replace('(pad "2" smd rect', f'(pad "2" smd {shape}').replace(
+                '(net "B")', f'(net "B"){extra}')
+            x = 11 + shift
+            track = f'\t(segment (start {x} 9) (end {x + 1} 10) (width 0.1) (layer "F.Cu") (net "A"))\n'
+            return [v["rule"] for v in DRCEngine(_board(part + track), min_clearance_mm=0.15).run_drc()["violations"]]
+
+        rounded = "\n\t\t\t(roundrect_rratio 0.25)"
+        near = "TRACK_TO_PAD_CLEARANCE"
+        self.assertIn(near, rules("rect", 0.1))
+        self.assertNotIn(near, rules("roundrect", 0.1, rounded))
+        self.assertNotIn(near, rules("circle", 0.1))
+        self.assertNotIn(near, rules("oval", 0.1))
+        # The same pads are still caught when the copper really is too close.
+        self.assertIn(near, rules("roundrect", 0.0, rounded))
+        self.assertIn(near, rules("oval", -0.2))
+        self.assertIn(near, rules("circle", -0.2))
+        self.assertIn(near, rules("custom", 0.1))  # an unknown outline counts as its full rectangle
+
     def test_unconnected_counts_islands(self):
         three = _part("R1", 5, 5, nets=("A", "A")) + _part("R2", 15, 5, nets=("A", "B")) + _part("R3", 25, 5, nets=("A", "B"))
         d = DRCEngine(_board(three))
@@ -111,6 +132,25 @@ class TestDRCGeometry(unittest.TestCase):
 class TestSampleBoards(ProjectTestCase):
     def test_clean_sample_has_no_unrouted_nets(self):
         self.assertEqual(DRCEngine(self.pcb).run_drc()["unconnected_items"], 0)
+
+    def test_a_load_on_the_output_is_not_a_regulator(self):
+        from irona.sipi_review import find_switching_regulators
+        board = DRCEngine(self.pcb).board
+        pad = dict(board.pads[0], fp_ref="U2", num="1", pin_function="VDD")
+        board.pads += [dict(pad, net_name="VOUT_3V3"), dict(pad, num="2", net_name="GND", pin_function="VSS")]
+        self.assertEqual([r["ic"] for r in find_switching_regulators(board)], ["U1"])
+        # A boost's inductor joins the input and the switch node: the switch node is the one without a capacitor.
+        for p in board.pads:
+            if p["fp_ref"] == "L1" and p["net_name"] == "VOUT_3V3":
+                p["net_name"] = "VIN"
+        self.assertEqual([(r["ic"], r["sw_net"]) for r in find_switching_regulators(board)], [("U1", "SW_NODE")])
+        # A snubber capacitor on the switch node does not hide it when the pin says what it is.
+        for p in board.pads:
+            if p["fp_ref"] == "U1" and p["net_name"] == "SW_NODE":
+                p["pin_function"] = "SW"
+            if p["fp_ref"] == "C4" and p["net_name"] != "GND":
+                p["net_name"] = "SW_NODE"
+        self.assertEqual([r["sw_net"] for r in find_switching_regulators(board)], ["SW_NODE"])
 
     def test_hot_loop_uses_nearest_input_capacitor(self):
         from irona.sipi_review import find_switching_regulators

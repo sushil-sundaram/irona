@@ -213,6 +213,13 @@ def _anchor(item: Item, items: List[Item], supplies: Set[str], cfg: Placement) -
     links = sorted(nets - ground)
     if not links:
         return None
+    if item.ref.startswith("L"):
+        # An inductor belongs beside its regulator: on the switch node, which has no capacitor to ground, and not on
+        # the output, where the largest chip would win.
+        supplied = {n for p in items if p.ref.startswith("C") and any(_GROUND.search(v) for v in p.nets.values())
+                    for n in p.nets.values()}
+        links = [n for n in links if n not in supplied
+                 and any(len(p.pads) > 2 and n in p.nets.values() for p in items if p is not item)] or links
     best = None
     for net in links:
         for other in items:

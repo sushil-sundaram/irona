@@ -366,7 +366,7 @@ python3 -m irona docs projects/buck_12v_3v3
 
 Results from the built-in models below (`irona sim PROJECT`, the Simulator tab, `sim thermal --quick` and the design review) are first-order engineering estimates intended to catch problems early. They do not replace field-solver or FEM analysis; `sim dc`, `sim thermal` and `sim emi` use SimCraft for that, with the limits described above.
 
-- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper.
+- **IR drop and current density** — R = ρL/(W·t) and J = I/(W·t), evaluated over power-width track segments (≥ 0.5 mm) of each net, assuming 1 oz copper. A loaded net without such a track is "not judged" and the result is `INCOMPLETE`, which `--check` does not accept; `irona sim dc` also solves zones.
 - **Thermal** — natural-convection lumped model over the board outline (Edge.Cuts), with a 1.35 hotspot factor.
 - **Impedance** — IPC-2141 surface microstrip formula, assuming 1.5 mm FR-4 and 1 oz copper.
 - **Design review** — switching regulators are found from board connectivity (an IC sharing a net with an inductor); the hot loop is measured to the input capacitor nearest the IC's supply pin. Boards without one skip those checks.

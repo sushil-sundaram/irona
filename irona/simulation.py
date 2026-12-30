@@ -95,6 +95,11 @@ class BoardSimulator:
         cu_mm = COPPER_1OZ_M * 1e3
 
         for net, current in load_currents_A.items():
+            # Without a power-width track (unrouted, too thin, or carried by a zone) this model has nothing to judge.
+            if current and not any(t["width_mm"] >= POWER_TRACK_MIN_WIDTH_MM for t in net_tracks.get(net, [])):
+                results[net] = {"load_current_A": current, "evaluated": False, "trace_resistance_mOhm": None,
+                                "voltage_drop_mV": None, "max_current_density_A_mm2": None}
+                continue
             resistance = 0.0
             max_j = 0.0
             for trk in net_tracks.get(net, []):
@@ -113,6 +118,7 @@ class BoardSimulator:
             worst_j = max(worst_j, max_j)
             results[net] = {
                 "load_current_A": current,
+                "evaluated": True,
                 "trace_resistance_mOhm": round(resistance * 1000.0, 2),
                 "voltage_drop_mV": round(drop_mv, 2),
                 "max_current_density_A_mm2": round(max_j, 2),
@@ -181,8 +187,15 @@ class BoardSimulator:
                 f"Hotspot estimate {thermal['max_junction_temp_c']} °C exceeds {self.max_temp_c} °C: add thermal vias or copper area."
             )
 
+        status = "FAIL" if feedback else "PASS"
+        missing = [net for net, v in pi["nets"].items() if not v["evaluated"]]
+        if missing:
+            status = "FAIL" if feedback else "INCOMPLETE"
+            feedback.append(f"Not judged: {', '.join(missing)}. No track of at least {POWER_TRACK_MIN_WIDTH_MM} mm carries "
+                            f"the current; route it, or use `irona sim dc` when a zone does.")
+
         return {
-            "status": "FAIL" if feedback else "PASS",
+            "status": status,
             "inputs": {"load_currents_A": load_currents_A, "power_dissipation_W": power_dissipation_W},
             "limits": {
                 "max_vdrop_mv": self.max_vdrop_mv,
