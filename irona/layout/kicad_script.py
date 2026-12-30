@@ -137,8 +137,8 @@ def _set_fields(fp, fields):
     for name, value in fields.items():
         new = not fp.HasField(name)
         fp.SetField(name, value)
-        if new:
-            fp.GetFieldByName(name).SetVisible(False)
+        if new:  # KiCad 10 has no GetFieldByName
+            next(f for f in fp.GetFields() if f.GetName() == name).SetVisible(False)
 
 
 def _spots(body, width, height):
