@@ -3,7 +3,7 @@
   "source": {
     "tool": "Eeschema 10.0.9",
     "schematic": "bldc_48v_10a.kicad_sch",
-    "date": "2026-12-29T17:44:04"
+    "date": "2026-12-29T23:17:35"
   },
   "components": [
     {
@@ -988,13 +988,12 @@
     },
     {
       "ref": "J2",
-      "value": "Motor",
-      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-3-5.08_1x03_P5.08mm_Horizontal",
-      "lib_id": "Connector_Generic:Conn_01x03",
+      "value": "Motor_A",
+      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+      "lib_id": "Connector_Generic:Conn_01x02",
       "pins": {
         "1": "PHASE_A",
-        "2": "PHASE_B",
-        "3": "PHASE_C"
+        "2": "PHASE_A"
       },
       "pin_info": {
         "1": {
@@ -1003,10 +1002,6 @@
         },
         "2": {
           "name": "Pin_2_2",
-          "type": "passive"
-        },
-        "3": {
-          "name": "Pin_3_3",
           "type": "passive"
         }
       }
@@ -1122,6 +1117,46 @@
         },
         "3": {
           "name": "Pin_3_3",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J7",
+      "value": "Motor_B",
+      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+      "lib_id": "Connector_Generic:Conn_01x02",
+      "pins": {
+        "1": "PHASE_B",
+        "2": "PHASE_B"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
+          "type": "passive"
+        }
+      }
+    },
+    {
+      "ref": "J8",
+      "value": "Motor_C",
+      "footprint": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+      "lib_id": "Connector_Generic:Conn_01x02",
+      "pins": {
+        "1": "PHASE_C",
+        "2": "PHASE_C"
+      },
+      "pin_info": {
+        "1": {
+          "name": "Pin_1_1",
+          "type": "passive"
+        },
+        "2": {
+          "name": "Pin_2_2",
           "type": "passive"
         }
       }
@@ -3006,6 +3041,7 @@
       "name": "PHASE_A",
       "pins": [
         "J2.1",
+        "J2.2",
         "Q1.1",
         "Q1.2",
         "Q1.3",
@@ -3016,7 +3052,8 @@
     {
       "name": "PHASE_B",
       "pins": [
-        "J2.2",
+        "J7.1",
+        "J7.2",
         "Q3.1",
         "Q3.2",
         "Q3.3",
@@ -3027,7 +3064,8 @@
     {
       "name": "PHASE_C",
       "pins": [
-        "J2.3",
+        "J8.1",
+        "J8.2",
         "Q5.1",
         "Q5.2",
         "Q5.3",

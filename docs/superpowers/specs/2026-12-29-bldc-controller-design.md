@@ -1,6 +1,6 @@
 # Three-phase BLDC controller, 48 V / 10 A
 
-Status: first version built (see "State of the first version"). Not ready to order.
+Status: second layout built (see "State of the board"). Not ready to order.
 Approved scope: the low-voltage side only (48 V input, 60 V theoretical maximum, 10 A motor stage, step-down
 supply, microcontroller, current, voltage and temperature sensing, CAN). The mains supply is not on this board.
 
@@ -60,20 +60,34 @@ Checked against the alternate functions in KiCad 10's `STM32G431CBTx` symbol.
 
 Phase-voltage sensing for sensorless start-up is left out to keep the part count down.
 
-## State of the first version
+## State of the board
 
-The schematic passes KiCad's electrical rule check. The board (110 x 90 mm, 4 layers) is not ready to order:
+The schematic passes KiCad's electrical rule check. The board (116 x 100 mm, 4 layers, 2 oz outer copper):
 
-- Not routed: `GH_B` (a gate drive trace) and `I2C_SDA` (the humidity sensor).
-- `irona sim current` fails 3 of 15 paths at 10 A: 48 V input to Q1, and the motor copper of phases A and B.
-  Signal traces cut those pours. Rerouting with keep-outs did not finish within the router's limits.
-- Routed with 0.16 mm gaps. Irona's 2 oz fab rules (PCBPower India) ask for 0.2 mm, so KiCad's DRC with those
-  rules reports 332 clearance and 92 track-width errors. Check the chosen fab's 2 oz limits or reroute.
-- 3 ground pads have weak thermal connections.
+- All 15 current paths pass `irona sim current` at 10 A (the first layout failed 3).
+- KiCad's DRC with Irona's 2 oz rules (PCBPower India, 0.2 mm gaps) reports no errors (the first layout had
+  332 clearance and 92 track-width errors under them).
+- One connection is not routed: `GH_B`, the high-side gate drive of phase B. It has to be drawn by hand.
+- Left over as warnings: 14 short dangling track ends and vias, and silkscreen overlaps.
+
+What changed from the first layout:
+
+- One motor terminal block per phase (J2, J7, J8), both poles on the phase, instead of one 3-pole block.
+- The routers are kept off the high-current copper with keep-outs, removed after routing.
+- Signals may use In2.Cu, the 48 V plane, because two layers could not reach all the gate driver's pins. The
+  48 V current is carried by the F.Cu pour, so the current checks do not depend on that plane. In1.Cu stays
+  a whole ground plane.
+
+Still open before ordering:
+
 - Shunt sense traces are not Kelvin-routed (SNA-SNC are on the ground net).
+- Gate drive traces are wherever the router found room. Their lengths and return paths are unchecked.
+- 7 ground pads were set to solid zone connection, which makes them harder to solder.
 - Capacitors, inductor, crystal and connectors have no chosen part numbers. Ripple current, inductor saturation
   and crystal load capacitance are unchecked. Footprints were not compared with datasheet land patterns.
 - No thermal or EMI analysis. The TVS clamps above the gate driver's 80 V absolute maximum, so it does not
   protect against a large surge, and nothing here limits voltage rise from motor braking.
 
 Build: `python3 make_circuit.py`, then `irona sch build`, `irona circuit export`, and `route_board.py OUTPUT`.
+The router does not give the same result twice. A run of `route_board.py` typically leaves about 5 connections
+open; the committed board took further passes of `finish_routes.py`.

@@ -413,11 +413,27 @@ pins = { 1 = "VBUS", 2 = "GND" }
 
 [[part]]
 ref = "J2"
-symbol = "Connector_Generic:Conn_01x03"
-value = "Motor"
-footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-3-5.08_1x03_P5.08mm_Horizontal"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Motor_A"
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal"
 sheet = "bridge"
-pins = { 1 = "PHASE_A", 2 = "PHASE_B", 3 = "PHASE_C" }
+pins = { 1 = "PHASE_A", 2 = "PHASE_A" }
+
+[[part]]
+ref = "J7"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Motor_B"
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal"
+sheet = "bridge"
+pins = { 1 = "PHASE_B", 2 = "PHASE_B" }
+
+[[part]]
+ref = "J8"
+symbol = "Connector_Generic:Conn_01x02"
+value = "Motor_C"
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal"
+sheet = "bridge"
+pins = { 1 = "PHASE_C", 2 = "PHASE_C" }
 
 [[part]]
 ref = "U4"
