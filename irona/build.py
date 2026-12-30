@@ -160,7 +160,22 @@ def _schematic(stage: Path, name: str, fresh: bool) -> Findings:
         return findings + [finding(sch.name, "CIRCUIT_UNUSABLE", "your_call", p) for p in problems]
     circuit.write(data, stage / circuit.CIRCUIT_FILE)
     erc, _ = kicad_cli.erc(sch)
-    return findings + _fail_all(erc)
+    return findings + _fail_all(erc) + _parts(stage)
+
+
+def _parts(stage: Path) -> Findings:
+    """Pins against the stored datasheet facts, and which parts have no part number to check or buy by."""
+    from irona import facts
+    from irona.bom import read_parts
+
+    found = [f for f in facts.check(stage) if f["code"] != "PINS_MATCH"]
+    found = [dict(f, bucket="suggested") if f["code"] == "FACTS_UNKNOWN" else f for f in found]
+    blank = [r["Reference"] for r in read_parts(stage) if not r["MPN"] and not r["LCSC"]]
+    if blank:
+        found.append(finding(", ".join(blank), "NO_PART_NUMBER", "suggested",
+                             f"No part number in the fields of {', '.join(blank)}: add MPN in circuit.toml before "
+                             f"ordering."))
+    return found
 
 
 def _board(stage: Path, name: str, fresh: bool) -> Findings:

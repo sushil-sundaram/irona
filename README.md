@@ -284,6 +284,8 @@ irona build PROJECT --out result.json
 
 `PROJECT` holds `circuit.toml`, `board.toml` and, if wanted, `placement.toml`, `routing.toml`, `sim.toml` and `rules/project.toml`. The command draws the schematic (or carries the model's changes into the one there), makes the board (or keeps the one there, with its outline, areas and fixed parts), routes many layouts, gives the footprints the schematic's fields, moves the reference labels clear of pads and edges (hiding one that has no clear place), and takes the best layout on which KiCad's ERC and DRC, compared with the schematic and with every rule at least at its default, report nothing, warnings included. It then runs the current check (and the SimCraft DC and thermal runs when SimCraft is installed; the result says which ran) and writes Gerbers, drill, positions, BOM and schematic PDF to `irona-out/build/factory/`.
 
+A symbol, pin or footprint that does not exist is reported with the close names, or the pins the symbol has. Pins are compared with the stored datasheet facts (`facts/`) where there are any, and parts with no `MPN` are listed.
+
 The project's files change only when all of that passes; what they replace is kept in `irona-out/build-backup/`. Otherwise they are left as they were, the findings say why, and `data.finished` in the result file is false (exit code 0 only means the command ran). `--fresh` draws the schematic and board again from the input files. While it runs, `irona-out/build/progress.json` (or `--progress FILE`) is replaced after each step and each layout: step, layouts routed and passed, the best board so far, seconds, and `running`, `finished`, `failed` or `stopped`. Interrupting or terminating the command ends the routers too.
 
 ### Layout search

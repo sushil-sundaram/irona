@@ -5,6 +5,8 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from irona import build, circuit, cli
 from irona.route import tools
@@ -72,6 +74,22 @@ class Parts(Temp):
         data = circuit.from_kicad_netlist(net)
         self.assertEqual(data["components"][0]["fields"], {"Datasheet": "u.pdf", "MPN": ""})
 
+    def test_wrong_footprints_and_pins_are_said_by_name(self):
+        from irona.schgen import symbols
+        from irona.layout import footprints
+
+        lib = self.dir / "mine.pretty"
+        lib.mkdir()
+        (lib / "R_0603.kicad_mod").write_text('(footprint "R_0603")')
+        (self.dir / "fp-lib-table").write_text(
+            f'(fp_lib_table (lib (name "mine")(type "KiCad")(uri "{lib.as_posix()}")))')
+        with self.assertRaisesRegex(footprints.FootprintMissing, "close names: R_0603"):
+            footprints.find("mine:R_063", self.dir)
+        pin = lambda n, name: SimpleNamespace(number=n, name=name, at=(0, int(n)))  # noqa: E731
+        sym = SimpleNamespace(lib_id="a:b", pins=[pin("1", "VIN"), pin("2", "GND")])
+        with self.assertRaisesRegex(symbols.SymbolError, "the pins are 1 VIN, 2 GND"):
+            symbols.resolve(sym, {"VOUT": "X", "1": "A", "2": "B"})
+
     def test_a_folder_with_nothing_to_build_from(self):
         with contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(build.MissingInput):
@@ -102,6 +120,23 @@ class WholeRun(Temp):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(["build", str(self.project), "--candidates", "4", "--out", str(out), *extra])
         return code, json.loads(out.read_text())
+
+    def test_search_carries_on_when_the_placer_leaves_parts_out(self):
+        from irona.layout import explore, place
+
+        real = place.place
+
+        def leaves_one_out(*args, **kwargs):
+            result = real(*args, **kwargs)
+            del result.positions["R1"]
+            result.unplaced.append("R1")
+            return result
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self._build()  # draws the schematic and board
+            with mock.patch.object(explore.place, "place", leaves_one_out):
+                _, info = explore.run(self.project, candidates=3, jobs=2)
+        self.assertGreaterEqual(info["complete"], 1)
 
     def test_circuit_to_factory_files_or_nothing(self):
         code, result = self._build()
