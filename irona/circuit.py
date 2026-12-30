@@ -4,7 +4,7 @@
     {"schema": 1,
      "source": {"tool": "...", "schematic": "...", "date": "..."},
      "components": [{"ref", "value", "footprint", "lib_id", "pins": {pin: net},
-                     "pin_info": {pin: {"name", "type"}}}],
+                     "pin_info": {pin: {"name", "type"}}, "fields": {name: text}}],
      "nets": [{"name", "pins": ["REF.PIN", ...]}],
      "power_flags": [net, ...],
      "notes": {sheet: text}}
@@ -91,7 +91,7 @@ def from_kicad_netlist(text: str, flag_refs: Iterable[str] = (), notes: Optional
             lib_id = f"{parts.get('lib', '')}:{parts.get('part', '')}".strip(":")
         comps[ref] = {"ref": ref, "value": sexpr.value(sexpr.child(c, "value"), default=""),
                       "footprint": sexpr.value(sexpr.child(c, "footprint"), default=""),
-                      "lib_id": lib_id, "pins": {}, "pin_info": {}}
+                      "lib_id": lib_id, "pins": {}, "pin_info": {}, "fields": _fields(c)}
 
     nets: List[Dict[str, Any]] = []
     power_flags: List[str] = []
@@ -120,6 +120,17 @@ def from_kicad_netlist(text: str, flag_refs: Iterable[str] = (), notes: Optional
 
     return {"schema": SCHEMA, "source": source, "components": [comps[r] for r in sorted(comps, key=_ref_key)],
             "nets": nets, "power_flags": sorted(power_flags), "notes": notes or {}}
+
+
+def _fields(comp) -> Dict[str, str]:
+    """A part's symbol fields (datasheet, part number, ...), which the footprint must carry too."""
+    out: Dict[str, str] = {}
+    block = sexpr.child(comp, "fields")
+    for f in sexpr.children(block, "field") if block else []:
+        name = sexpr.value(sexpr.child(f, "name"), default="")
+        if name and name not in ("Reference", "Value", "Footprint"):
+            out[name] = str(f[2]) if len(f) > 2 else ""
+    return out
 
 
 def from_legacy_netlist(path: Path) -> Dict[str, Any]:
