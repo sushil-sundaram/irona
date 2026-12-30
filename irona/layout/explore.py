@@ -8,9 +8,9 @@ import random
 import re
 import shutil
 import sys
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from irona import kicad_cli, rules
 from irona.board import Board
@@ -128,9 +128,11 @@ def _widen(folder: Path, pcb: Path) -> None:
     for net, width in need.items():
         if width > float(default.get("track_width") or 0.25):
             name = f"drop_{net}"
+            classes[:] = [c for c in classes if c.get("name") != name]  # a board built before has it already
             classes.append(dict(default, name=name, track_width=width))
             had = assigned.get(net) or []
-            assigned[net] = ([had] if isinstance(had, str) else list(had)) + [name]
+            had = [had] if isinstance(had, str) else list(had)
+            assigned[net] = [n for n in had if n != name] + [name]
     nets["netclass_assignments"] = assigned
     pro.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -434,7 +436,8 @@ def _progress(text: str) -> None:
 
 def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, jobs: int = 0, seed: int = 1,
         steps: int = 6000, out: Optional[Path] = None, shrink: bool = False,
-        max_rise: float = 40.0) -> Tuple[Findings, Dict[str, Any]]:
+        max_rise: float = 40.0,
+        on_layout: Optional[Callable[[Dict[str, Any], int], None]] = None) -> Tuple[Findings, Dict[str, Any]]:
     project, name, data = _project(project_dir)
     pcb = project / f"{name}.kicad_pcb"
     if not pcb.exists():
@@ -489,9 +492,13 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
         results = []
         _progress(f"routed 0 of {len(todo)} layouts")
-        for r in workers.map(lambda t: _layout(t[0], t[1], project, t[2], out, data, critical, t[3]), todo):
-            results.append(r)
+        routing = [workers.submit(_layout, t[0], t[1], project, t[2], out, data, critical, t[3]) for t in todo]
+        for done in as_completed(routing):
+            results.append(done.result())
             _progress(f"routed {len(results)} of {len(todo)} layouts")
+            if on_layout:
+                on_layout(done.result(), len(todo))
+        results.sort(key=lambda r: r["layout"])
 
     base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
     ranked = rank(results, base)

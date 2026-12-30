@@ -96,6 +96,7 @@ pipeline, or by an MCP client. The KiCad plugin is a thin front end over the sam
 | `review [--summary] [--check NAME]` | Design review (advisory); `--summary` gives a short board summary for an agent | existing `circuit_review.py`, `sipi_review.py` |
 | `bom` | BOM for the selected fab | from the board's `tools/bom.py` |
 | `docs` | Irona's report, design notes and `kicad-cli` exports, plus KiBot with `irona/kibot.yaml` | §8 |
+| `build` | One command from the input files to a KiCad project and factory files; the project changes only when KiCad's ERC and DRC report nothing | `irona/build.py` |
 | `mcp` | Keep unchanged | |
 
 ### 2.3 Remove the Irona Assistant, keep the MCP server (done)

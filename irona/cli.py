@@ -1,6 +1,7 @@
 """
 Command line entry point (also used by CI):
 
+    python -m irona build  PROJECT                    # circuit to factory files, checked by KiCad
     python -m irona sim    PROJECT [--current NET=AMPS ...] [--power REF=WATTS ...] [--check]
     python -m irona sim    dc|thermal PROJECT [--out FILE]   # SimCraft, inputs from sim.toml
     python -m irona check  PROJECT [--check]          # DRC + ERC (one JSON report)
@@ -377,6 +378,21 @@ def cmd_search(args) -> int:
     return contract.run("search", args.project, engine, args.out)
 
 
+def cmd_build(args) -> int:
+    """irona build: circuit to factory files in one command."""
+    import os
+
+    from irona import build, contract
+
+    if not os.environ.get(build.WORKER):
+        return build.supervise(args.argv, args.project, args.progress, args.out)
+
+    def engine():
+        return build.build(args.project, args.candidates, args.jobs, args.seed, args.steps, args.fresh, args.progress)
+
+    return contract.run("build", args.project, engine, args.out, packs=_packs_of(args.project))
+
+
 def cmd_versions(args) -> int:
     from irona.contract import tool_versions
     print(json.dumps(tool_versions(), indent=2))
@@ -497,6 +513,19 @@ def main(argv=None) -> int:
     p.add_argument("--dir", type=Path, help="output folder (default PROJECT/irona-out/layout-search)")
     p.add_argument("--out", help="write a result file (JSON) here")
     p.set_defaults(func=cmd_search)
+
+    p = sub.add_parser("build", help="circuit to factory files: schematic, board, layout search, KiCad's checks, "
+                                     "simulation; the project changes only if the board passes")
+    p.add_argument("project", type=Path)
+    p.add_argument("--candidates", type=int, default=15, help="layouts to route (default 15)")
+    p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--steps", type=int, default=6000, help="moves tried per placement (default 6000)")
+    p.add_argument("--fresh", action="store_true",
+                   help="draw the schematic and board again from the input files instead of keeping those there")
+    p.add_argument("--progress", type=Path, help="progress file (default PROJECT/irona-out/build/progress.json)")
+    p.add_argument("--out", help="write a result file (JSON) here")
+    p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("check", help="DRC + ERC")
     p.add_argument("project", type=Path)
@@ -717,6 +746,7 @@ def main(argv=None) -> int:
     p.set_defaults(func=cmd_mcp)
 
     args, extra = parser.parse_known_args(argv)
+    args.argv = list(sys.argv[1:] if argv is None else argv)
     if extra:  # argparse stops reading positionals at an option: `sim thermal --quick PROJECT`
         if args.command != "sim" or any(x.startswith("-") for x in extra):
             parser.error(f"unrecognized arguments: {' '.join(extra)}")
