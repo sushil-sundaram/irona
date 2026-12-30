@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from irona import circuit, sexpr
+from irona.layout import footprints
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.kicad_cli import _cli
 from irona.schgen import model as model_mod
@@ -64,12 +65,28 @@ def _load_symbols(model, project_dir: Path) -> Tuple[Dict[str, symbols.Symbol], 
                 sym = symbols.load(part.symbol, project_dir)
             found[part.ref] = sym
             nets[part.ref] = symbols.resolve(sym, part.pins)
+            if part.footprint:
+                findings += _footprint_findings(part, sym, project_dir)
         except symbols.SymbolMissing as e:
             findings.append(finding(part.ref, "SCH_SYMBOL_MISSING", "your_call",
                                     f"{e}. Fix the name, or add a [symbol.NAME] pin table."))
         except symbols.SymbolError as e:
             findings.append(finding(part.ref, "SCH_SYMBOL_INVALID", "your_call", str(e)))
     return found, nets, findings
+
+
+def _footprint_findings(part, sym, project_dir: Path) -> list:
+    """A footprint that does not exist, or lacks a pad for one of the symbol's pins: said now, not at board time."""
+    try:
+        source = footprints.find(part.footprint, project_dir)
+    except footprints.FootprintMissing as e:
+        return [finding(part.ref, "FOOTPRINT_MISSING", "your_call", str(e))]
+    pads = footprints.read(sexpr.parse(source.read_text(encoding="utf-8"))).pads
+    absent = sorted({p.number for p in sym.pins} - set(pads))
+    if not absent:
+        return []
+    return [finding(part.ref, "FOOTPRINT_PAD_MISSING", "your_call",
+                    f"{part.footprint} has no pad {', '.join(absent)}, which {sym.lib_id} has as a pin")]
 
 
 def _stock(project_dir: Path):

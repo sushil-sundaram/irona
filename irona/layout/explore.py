@@ -465,9 +465,15 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                         edges=sc.edges)
     if shrink and _fixed_outline(sc):
         return [finding(pcb.name, "OUTLINE_FIXED", "your_call", f"--shrink cannot be used: {_fixed_outline(sc)}.")], {}
-    if first.unplaced:
-        return [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")
-                for r in first.unplaced], {}
+    no_room = [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")
+               for r in first.unplaced]
+    if no_room and shrink:
+        return no_room, {}
+    # Irona's own placer goes part by part and can give up on a board that does have a layout: the search then
+    # starts from random throws, with the parts it left over somewhere in the middle.
+    start = dict(first.positions)
+    for r in first.unplaced:
+        start[r] = ((sc.area[0] + sc.area[2]) / 2, (sc.area[1] + sc.area[3]) / 2, 0)
 
     if out.exists():
         shutil.rmtree(out)
@@ -478,16 +484,20 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     if shrink:
         _progress("finding the smallest board")
         watts, _ = heat(project, job.board)
-        size, sizes = _shrink(project, bare, out, data, sc, first.positions, job.zone_nets, critical, seed, steps, jobs,
+        size, sizes = _shrink(project, bare, out, data, sc, start, job.zone_nets, critical, seed, steps, jobs,
                               watts, max_rise)
         board = _resized(bare, sc, *size)
         target = scene(project, board, data)
     _progress("placing parts")
     with ProcessPoolExecutor(max_workers=jobs) as workers:
-        found = _search(workers, target, first.positions, job.zone_nets, critical, pool, seed, steps)
+        found = _search(workers, target, start, job.zone_nets, critical, pool, seed, steps)
     chosen = [p for _, p in search.pick(found, candidates)]
     # layout 00 is Irona's own placement on the board's own outline: what every score is measured against
-    todo = [(0, first.positions, bare, sc)] + [(i, p, board, target) for i, p in enumerate(chosen, 1)]
+    todo = [(i, p, board, target) for i, p in enumerate(chosen, 1)]
+    if not first.unplaced:
+        todo.insert(0, (0, first.positions, bare, sc))
+    if not todo:
+        return no_room, {}
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:  # the work is in KiCad and router processes
         results = []
@@ -500,7 +510,8 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                 on_layout(done.result(), len(todo))
         results.sort(key=lambda r: r["layout"])
 
-    base = results[0] if "total_mm" in results[0] else next((r for r in results if r["ok"]), {})
+    base = next((r for r in results if r["layout"] == 0 and "total_mm" in r),
+                next((r for r in results if r["ok"]), {}))
     ranked = rank(results, base)
     current = None
     if Board(pcb).tracks:
