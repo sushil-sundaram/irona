@@ -91,8 +91,10 @@ for i, ph in enumerate("ABC"):
     c(f"C{20 + 3 * i}", "4.7uF/100V", "VBUS", "GND", "bridge", C12)
     c(f"C{21 + 3 * i}", "4.7uF/100V", "VBUS", "GND", "bridge", C12)
     c(f"C{22 + 3 * i}", "100nF/100V", "VBUS", "GND", "bridge")
-conn("J2", "Motor", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-3-5.08_1x03_P5.08mm_Horizontal",
-     ["PHASE_A", "PHASE_B", "PHASE_C"], "bridge")
+# One two-pole terminal per phase, both poles in parallel, straight above its half bridge.
+for ref, ph in (("J2", "A"), ("J7", "B"), ("J8", "C")):
+    conn(ref, f"Motor_{ph}", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+         [f"PHASE_{ph}", f"PHASE_{ph}"], "bridge")
 
 # --- microcontroller ---
 USED = {8: "ISENSE_A", 9: "ISENSE_B", 10: "ISENSE_C", 11: "VBUS_SENSE", 12: "TEMP_BOARD", 13: "TEMP_MOTOR",

@@ -64,6 +64,7 @@ def vias(net, x0, y0, x1, y1, pitch=1.3):
                 via.SetWidth(pcbnew.FromMM(VIA))
                 via.SetDrill(pcbnew.FromMM(DRILL))
                 via.SetNet(board.FindNet(net))
+                via.SetLocked(True)
                 board.Add(via)
                 count += 1
             x += pitch
@@ -71,20 +72,52 @@ def vias(net, x0, y0, x1, y1, pitch=1.3):
     print(f"{net}: {count} vias at x {x0}..{x1}, y {y0}..{y1}")
 
 
-pour("VBUS", pcbnew.F_Cu, [(4, 9.5), (96, 9.5), (96, 21.6), (20.5, 21.6), (20.5, 62), (9, 62), (9, 18.5), (4, 18.5)], "input")
 # Motor phases: the switch node on top, then the back layer up to the motor terminal.
-BACK = {"A": [(62.8, 4.5), (68.5, 4.5), (84, 21), (84, 31), (76, 31), (62.8, 9.5)],
-        "B": [(57.6, 4.5), (62.4, 4.5), (64, 20), (64, 31), (56, 31), (56, 20)],
-        "C": [(51.5, 4.5), (57.2, 4.5), (57.2, 9.5), (44, 31), (36, 31), (36, 21)]}
+COLUMNS = (("A", 80.0), ("B", 60.0), ("C", 40.0))
 
 
-for ph, col in (("A", 80.0), ("B", 60.0), ("C", 40.0)):
+def keepouts():
+    """For routing only: no signal track may cross the high-current copper. Signals run in the gaps between phases."""
+    areas = [(pcbnew.F_Cu, box(9, 9.5, 96, 21.0))]
+    for _, col in COLUMNS:
+        areas += [(pcbnew.B_Cu, box(col - 4, 4.5, col + 4, 31)), (pcbnew.F_Cu, box(col - 4, 24.0, col + 1.2, 30.4)),
+                  (pcbnew.F_Cu, box(col - 4, 33.2, col + 1.2, 37.2))]
+    for layer, points in areas:
+        area = pcbnew.ZONE(board)
+        area.SetIsRuleArea(True)
+        area.SetLayer(layer)
+        area.SetZoneName(f"{PREFIX}keepout")
+        area.SetDoNotAllowTracks(True)
+        area.SetDoNotAllowVias(False)
+        area.SetDoNotAllowPads(False)
+        area.SetDoNotAllowZoneFills(False)
+        area.SetDoNotAllowFootprints(False)
+        outline = area.Outline()
+        outline.NewOutline()
+        for x, y in points:
+            p = at(x, y)
+            outline.Append(p.x, p.y)
+        board.Add(area)
+
+
+if sys.argv[2:] in (["--keepouts"], ["--remove-keepouts"]):
+    if sys.argv[2] == "--keepouts":
+        keepouts()
+    else:
+        for zone in [z for z in board.Zones() if z.GetZoneName() == f"{PREFIX}keepout"]:
+            board.Remove(zone)
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    board.Save(sys.argv[1])
+    sys.exit()
+
+pour("VBUS", pcbnew.F_Cu, [(4, 9.5), (96, 9.5), (96, 21.6), (20.5, 21.6), (20.5, 62), (9, 62), (9, 18.5), (4, 18.5)], "input")
+for ph, col in COLUMNS:
     pour(f"PHASE_{ph}", pcbnew.F_Cu, box(col - 4, 22.0, col + 4, 30.6), "node")
-    pour(f"PHASE_{ph}", pcbnew.B_Cu, BACK[ph], "to motor")
+    pour(f"PHASE_{ph}", pcbnew.B_Cu, box(col - 4, 4.5, col + 4, 30.6), "to motor")
     pour(f"SL_{ph}", pcbnew.F_Cu, box(col - 4, 31.2, col + 3, 37.2), "shunt")
     vias(f"PHASE_{ph}", col - 3.9, 24.1, col + 3.9, 25.2, 1.1)
     vias(f"PHASE_{ph}", col - 3.9, 26.3, col - 2.8, 30.3, 1.1)
-    vias("VBUS", col - 3.9, 11.0, col + 3.9, 15.8)
+    vias("VBUS", col + 4.8, 11.0, col + 7.4, 17.5)  # beside the motor copper, which is on the back
     vias("GND", col - 3.9, 43.4, col + 3.9, 46.0)
 vias("VBUS", 9.6, 10.2, 18, 13.5)
 

@@ -34,7 +34,7 @@ current_a = 10.0
 
 [[load]]
 from = "Q3.1"
-to = "J2.2"
+to = "J7.1"
 current_a = 10.0
 
 [[load]]
@@ -59,7 +59,7 @@ current_a = 10.0
 
 [[load]]
 from = "Q5.1"
-to = "J2.3"
+to = "J8.1"
 current_a = 10.0
 
 [[load]]
