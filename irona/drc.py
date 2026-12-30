@@ -11,6 +11,7 @@ Checks a .kicad_pcb against manufacturing limits:
 The board is read by `irona.board.Board` (an S-expression parser), so KiCad 10's tab-indented files work.
 """
 
+import json
 import math
 import logging
 from pathlib import Path
@@ -118,6 +119,20 @@ class DRCEngine:
 
         pro, _ = project_files(self.board_path.parent) if any(self.board_path.parent.glob("*.kicad_pro")) else (None, None)
         self._classes, self._class_patterns = netclass_values(pro)
+        self._assigned: Dict[str, List[str]] = {}
+        if pro and pro.exists():
+            try:
+                nets = json.loads(pro.read_text(encoding="utf-8")).get("net_settings") or {}
+            except ValueError:
+                nets = {}
+            for net, names in (nets.get("netclass_assignments") or {}).items():
+                self._assigned[net] = [names] if isinstance(names, str) else list(names or [])
+        # KiCad lets a custom clearance rule replace net class clearances. Irona's rules file has one for every
+        # net, and a second one for each class that asks for more than the Default class.
+        dru = project_files(self.board_path.parent)[1]
+        governed = dru.exists() and 'rule "irona: copper clearance' in dru.read_text(encoding="utf-8")
+        self._usual_clearance = (float(self._classes.get("Default", {}).get("clearance") or 0.0)
+                                 if governed else 0.0)
         self._clr_cache: Dict[Tuple[str, str, bool], float] = {}
 
         self.nets: Dict[int, str] = self.board.nets
@@ -159,7 +174,9 @@ class DRCEngine:
             ipc = 0.0
             if self.rules.spacing_tables:
                 ipc = self.rules.ipc_spacing(volts, self.rules.config.get("outer_column" if outer else "inner_column"))
-            classes = [self._classes.get(self.netclass(n), {}).get("clearance") or 0.0 for n in (net_a, net_b) if n]
+            classes = [self._classes.get(c, {}).get("clearance") or 0.0
+                       for n in (net_a, net_b) if n for c in [self.netclass(n), *self._assigned.get(n, [])]]
+            classes = [c for c in classes if c > self._usual_clearance + 1e-9]
             self._clr_cache[key] = max([self.base_clearance[side], ipc] + classes)
         return self._clr_cache[key]
 
@@ -456,7 +473,7 @@ def _touch(a, b) -> bool:
             return _polygon_distance(va[0], vb[0]) <= tol
         if kb == "seg":
             return _segment_polygon_distance(vb[0], vb[1], va[0]) <= vb[2] + tol
-        return any(point_in_polygon(p, vb[0]) for p in va[0] + [_centre(va[0])])
+        return _polygon_distance(va[0], vb[0]) <= tol  # a thermal spoke may reach a pad's side and no corner
     if ka == "seg":
         if kb == "seg":
             return segment_segment_distance(va[0], va[1], vb[0], vb[1]) <= va[2] + vb[2] + tol
@@ -464,5 +481,4 @@ def _touch(a, b) -> bool:
     return _polygon_distance(va[0], vb[0]) <= tol  # zone-zone
 
 
-def _centre(poly: Sequence[Point]) -> Point:
-    return (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+
