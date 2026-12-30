@@ -90,6 +90,8 @@ class WholeRun(Temp):
         for name in ("circuit.toml", "board.toml", "placement.toml", "sim.toml", "fp-lib-table", "sym-lib-table"):
             shutil.copy2(sample / name, self.project / name)
         shutil.copytree(sample / "libraries", self.project / "libraries")
+        model = self.project / "circuit.toml"  # a field the footprint does not have yet
+        model.write_text(model.read_text().replace('value = "4.7uH"', 'value = "4.7uH"\nfields = { MPN = "X1" }'))
 
     def _sources(self):
         return {p.relative_to(self.project): p.read_bytes() for p in self.project.rglob("*")
