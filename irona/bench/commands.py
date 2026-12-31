@@ -30,7 +30,7 @@ def cmd_run(args) -> int:
         raise MissingInput("no board matches that tier, family and name")
     results, failed = [], []
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:  # the work is in subprocesses
-        pending = {pool.submit(run.route_board, e, args.jar, args.runs, args.timeout, args.keep): e for e in boards}
+        pending = {pool.submit(run.route_board, e, args.jar, args.runs, args.timeout, args.keep, args.ground_vias): e for e in boards}
         for i, done in enumerate(as_completed(pending), 1):
             entry = pending[done]
             try:

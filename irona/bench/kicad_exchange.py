@@ -1,9 +1,11 @@
 """Runs inside KiCad's Python.
 
     kicad_exchange.py strip  BOARD BARE DSN   # copy without tracks and vias, and its Freerouting input
+    kicad_exchange.py vias   BARE COPPER OUT DSN  # add locked copper before routing, and export that
     kicad_exchange.py import BARE SES OUT [fill]   # put a Freerouting session's copper on the bare board
 """
 
+import json
 import sys
 
 import pcbnew
@@ -36,6 +38,17 @@ def strip(board_path, bare_path, dsn_path):
         raise SystemExit("KiCad could not export the board for Freerouting")
 
 
+def add_vias(bare_path, copper_path, out_path, dsn_path):
+    from kicad_script import add_copper  # copied beside this script
+
+    board = pcbnew.LoadBoard(bare_path)
+    with open(copper_path, encoding="utf-8") as f:
+        add_copper(board, {**json.load(f), "lock": True})
+    pcbnew.SaveBoard(out_path, board)
+    if not pcbnew.ExportSpecctraDSN(pcbnew.LoadBoard(out_path), dsn_path):
+        raise SystemExit("KiCad could not export the board for Freerouting")
+
+
 def import_session(bare_path, ses_path, out_path, fill=""):
     board = pcbnew.LoadBoard(bare_path)
     if not pcbnew.ImportSpecctraSES(board, ses_path):
@@ -46,4 +59,4 @@ def import_session(bare_path, ses_path, out_path, fill=""):
 
 
 if __name__ == "__main__":
-    {"strip": strip, "import": import_session}[sys.argv[1]](*sys.argv[2:])
+    {"strip": strip, "vias": add_vias, "import": import_session}[sys.argv[1]](*sys.argv[2:])

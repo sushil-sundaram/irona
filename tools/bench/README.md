@@ -27,6 +27,11 @@ the 26 that finished connected 91% on average, 1 of them clean. Of the connectio
 were ground. On the 10 boards at least 95% routed, the router used 192 vias where the designers used 771. Treat
 timeouts as "too slow here", not as unroutable.
 
+`--ground-vias` gives each surface pad of a poured net a locked via before routing, where a pour on another layer
+is there to meet it. On the ten boards that were at least 95% routed above (one run each): nine finished with 7 open
+connections instead of 26 and 1 clean as before; the tenth, which had finished in 277 s, hit the 600 s limit. It is
+off by default.
+
 ## Where this differs from the paper
 
 - DRC and SES import use stock KiCad 9 instead of the paper's patched engine.

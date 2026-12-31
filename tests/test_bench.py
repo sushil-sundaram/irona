@@ -138,6 +138,49 @@ class TestPcbCorpus(Tmp):
         self.assertEqual(calls, [("strip", True, True, ()), ("import", True, True, ("fill",))])
         self.assertTrue((self.dir / "kept" / "a.kicad_dru").exists())
 
+    def test_ground_vias_go_on_the_bare_board_before_it_is_routed(self):
+        self.make([("a", 2, 80, [], [])])
+        entry, jar, calls = corpus.load(self.dir)[0], self.dir / "f.jar", []
+        jar.write_text("")
+        (entry.folder / "board.kicad_pro").write_text("{}")
+
+        def exchange(work, *args):
+            calls.append((args[0], Path(args[1]).name))
+            Path(args[{"strip": 2, "vias": 3, "import": 3}[args[0]]]).write_text(BOARD)
+
+        def freerouting(jar, dsn, ses, timeout):
+            ses.write_text("x")
+            return "ok"
+
+        copper = {"tracks": [], "vias": [{"net": "GND", "at": [1, 1]}]}
+        reached = mock.patch.object(run, "_reaching_a_pour", lambda board, found: found)
+        with mock.patch.object(run, "_exchange", exchange), mock.patch.object(run, "_freerouting", freerouting), \
+                mock.patch.object(run.fanout, "fanout", return_value=(copper, ["U1.2"])), reached, \
+                mock.patch.object(score, "drc_counts", return_value={"errors": 0, "unconnected": 0}):
+            got = run.route_board(entry, jar, runs=1, ground_vias=True)
+        self.assertEqual(calls, [("strip", "source.kicad_pcb"), ("vias", "bare.kicad_pcb"),
+                                 ("import", "seeded.kicad_pcb")])
+        self.assertEqual((got["ground_vias"], got["pads_without_via"]), (1, 1))
+
+class TestGroundViaChoice(unittest.TestCase):
+    def test_only_vias_that_reach_a_pour_on_another_layer_are_kept(self):
+        def zone(net, layer, x):
+            square = [(x, 0), (x + 10, 0), (x + 10, 10), (x, 10)]
+            return {"net_name": net, "layer": layer, "polygon": square}
+
+        board = mock.Mock(zones=[zone("GND", "F.Cu", 0), zone("GND", "B.Cu", 0), zone("VCC", "F.Cu", 20)])
+        found = {"vias": [{"net": "GND", "at": [5, 5]}, {"net": "GND", "at": [50, 5]}, {"net": "VCC", "at": [25, 5]}],
+                 "tracks": [{"net": n, "layer": "F.Cu", "start": [0, 0], "end": e}
+                            for n, e in (("GND", [5, 5]), ("GND", [50, 5]), ("VCC", [25, 5]), ("GND", [8, 8]))]}
+        got = run._reaching_a_pour(board, found)
+        self.assertEqual([v["at"] for v in got["vias"]], [[5, 5]])
+        self.assertEqual([t["end"] for t in got["tracks"]], [[5, 5], [8, 8]])  # a stub into an exposed pad stays
+
+    def test_a_thin_ringed_via_is_widened_to_keep_copper_off_its_hole(self):
+        rules = {"clearance": 0.12, "via_diameter": 0.45, "via_drill": 0.3}
+        self.assertAlmostEqual(run._for_holes(rules, 0.25)["via_diameter"], 0.56)  # the router only keeps clearance
+        self.assertEqual(run._for_holes(dict(rules, clearance=0.2), 0.25)["via_diameter"], 0.45)
+
 
 class TestExchange(unittest.TestCase):
     def test_repeated_reference_designators_are_made_unique_for_the_router(self):
