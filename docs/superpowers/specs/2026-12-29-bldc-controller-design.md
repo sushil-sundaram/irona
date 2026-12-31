@@ -1,6 +1,6 @@
 # Three-phase BLDC controller, 48 V / 10 A
 
-Status: second layout built (see "State of the board"). Not ready to order.
+Status: third layout built (see "State of the board"). Not ready to order.
 Approved scope: the low-voltage side only (48 V input, 60 V theoretical maximum, 10 A motor stage, step-down
 supply, microcontroller, current, voltage and temperature sensing, CAN). The mains supply is not on this board.
 
@@ -67,8 +67,9 @@ The schematic passes KiCad's electrical rule check. The board (116 x 100 mm, 4 l
 - All 15 current paths pass `irona sim current` at 10 A (the first layout failed 3).
 - KiCad's DRC with Irona's 2 oz rules (PCBPower India, 0.2 mm gaps) reports no errors (the first layout had
   332 clearance and 92 track-width errors under them).
-- One connection is not routed: `GH_B`, the high-side gate drive of phase B. It has to be drawn by hand.
-- Left over as warnings: 14 short dangling track ends and vias, and silkscreen overlaps.
+- Every connection is routed. `fanout.py` draws and locks the gate driver's pin exits before the routers run;
+  without it a neighbouring pin's via closed in `GH_B`.
+- Left over as warnings: 4 short dangling track ends and vias, and silkscreen overlaps.
 
 What changed from the first layout:
 
@@ -82,12 +83,12 @@ Still open before ordering:
 
 - Shunt sense traces are not Kelvin-routed (SNA-SNC are on the ground net).
 - Gate drive traces are wherever the router found room. Their lengths and return paths are unchecked.
-- 7 ground pads were set to solid zone connection, which makes them harder to solder.
+- Some ground pads and the driver's thermal vias were set to solid zone connection, which makes them harder to solder.
 - Capacitors, inductor, crystal and connectors have no chosen part numbers. Ripple current, inductor saturation
   and crystal load capacitance are unchecked. Footprints were not compared with datasheet land patterns.
 - No thermal or EMI analysis. The TVS clamps above the gate driver's 80 V absolute maximum, so it does not
   protect against a large surge, and nothing here limits voltage rise from motor braking.
 
 Build: `python3 make_circuit.py`, then `irona sch build`, `irona circuit export`, and `route_board.py OUTPUT`.
-The router does not give the same result twice. A run of `route_board.py` typically leaves about 5 connections
-open; the committed board took further passes of `finish_routes.py`.
+The router does not give the same result twice. The committed board is one run of `route_board.py` followed by
+further passes of `finish_routes.py`.

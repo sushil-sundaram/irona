@@ -44,6 +44,7 @@ def copper(script, *args):
 # the power copper goes in first, then the routers are kept off it
 copper(out / "power_copper.py")
 copper(out / "power_copper.py", "--keepouts")
+copper(out / "fanout.py")
 for name, step in (("ground vias", lambda: _ground_vias(out, {"GND", "VBUS"})),
                    ("route critical", lambda: route.route_critical(out, keep_locked=True)),
                    ("route auto", lambda: route.route_auto(out, "freerouting", passes=25))):
