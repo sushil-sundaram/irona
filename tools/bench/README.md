@@ -14,6 +14,19 @@ docker run --rm --user root -v "$PWD:/irona:ro" -v ~/irona-bench:/w -w /irona -e
 
 `--family motor|power|mcu` picks boards by folder name, a first guess that has not been checked against the schematics.
 
+## Current KiCad boards
+
+[pcb-corpus](https://github.com/punkfab/pcb-corpus) holds 235 boards from open hardware projects, each with its own
+rules and an unrouted copy. Clone it and give the folder to `bench run`. Zones are refilled after routing, and
+`clean_errors_only` is the measure that matches the corpus's own "clean". `--family` uses its `features.json`: motor
+power, switching regulator, or STM32 and ESP32. Each board keeps its source project's licence, so none are copied here.
+
+First run (2026-12-31): the 63 two- and four-layer motor, step-down, STM32 and ESP32 boards, one Freerouting 2.1.0
+run each, 600 s limit, three at a time on 4 cores. 62 ran (1 failed on session import): 36 hit the time limit, and
+the 26 that finished connected 91% on average, 1 of them clean. Of the connections left open on those 26, 191 of 268
+were ground. On the 10 boards at least 95% routed, the router used 192 vias where the designers used 771. Treat
+timeouts as "too slow here", not as unroutable.
+
 ## Where this differs from the paper
 
 - DRC and SES import use stock KiCad 9 instead of the paper's patched engine.

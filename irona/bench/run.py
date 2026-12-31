@@ -53,12 +53,25 @@ def route_board(entry: Entry, jar: Path, runs: int = 5, timeout_s: int = TIMEOUT
         pro = ready.with_suffix(".kicad_pro")
         shutil.copy2(ready, bare)
         shutil.copy2(ready.with_suffix(".dsn"), dsn)
-    else:
-        pro = entry.board.with_suffix(".kicad_pro")
-        _exchange(work, "strip", str(entry.board), str(bare), str(dsn))
-    shutil.copy2(pro, bare.with_suffix(".kicad_pro"))  # after any save, which rewrites the project file
+        rules = {".kicad_pro": pro}
+    else:  # the board and its rules side by side, so that KiCad exports the rules to the router
+        src = work / "source.kicad_pcb"
+        shutil.copy2(entry.board, src)
+        beside = entry.board.with_name("board") if entry.tags is not None else entry.board.with_suffix("")
+        rules = {x: Path(f"{beside}{x}") for x in (".kicad_pro", ".kicad_dru") if Path(f"{beside}{x}").exists()}
+        for ext, path in rules.items():
+            shutil.copy2(path, src.with_suffix(ext))
+        pro = rules[".kicad_pro"]
+        _exchange(work, "strip", str(src), str(bare), str(dsn))
+
+    def put_rules(board: Path) -> None:  # after any save, which rewrites the project file
+        for ext, path in rules.items():
+            shutil.copy2(path, board.with_suffix(ext))
+
+    put_rules(bare)
     before = score.drc_counts(bare)["unconnected"]
 
+    fill = ("fill",) if entry.tags is not None else ()  # the paper does not refill; pcb-corpus does
     tried: List[Dict[str, Any]] = []
     for n in range(runs):
         ses, routed = work / f"run{n}.ses", work / f"run{n}.kicad_pcb"
@@ -66,16 +79,16 @@ def route_board(entry: Entry, jar: Path, runs: int = 5, timeout_s: int = TIMEOUT
         status = _freerouting(jar, dsn, ses, timeout_s)
         seconds = round(time.monotonic() - start, 2)
         if status == "ok":
-            _exchange(work, "import", str(bare), str(ses), str(routed))
+            _exchange(work, "import", str(bare), str(ses), str(routed), *fill)
         else:
             shutil.copy2(bare, routed)
-        shutil.copy2(pro, routed.with_suffix(".kicad_pro"))
+        put_rules(routed)
         tried.append({**score.score(routed, before), "seconds": seconds, "status": status})
 
     at = max(range(len(tried)), key=lambda i: score.rank(tried[i]))
     if keep:  # the winning board and its rules, to open in KiCad
         Path(keep).mkdir(parents=True, exist_ok=True)
-        for ext in (".kicad_pcb", ".kicad_pro"):
+        for ext in (".kicad_pcb", *rules):
             shutil.copy2(work / f"run{at}{ext}", Path(keep) / f"{entry.folder.name}{ext}")
     shutil.rmtree(work, ignore_errors=True)
     best = dict(tried[at])

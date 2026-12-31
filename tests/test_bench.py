@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 import unittest
@@ -84,3 +85,74 @@ class TestRunNeedsItsTools(Tmp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPcbCorpus(Tmp):
+    """github.com/punkfab/pcb-corpus: manifest.json, features.json and one folder per board."""
+
+    def make(self, boards):
+        rows, features = [], {}
+        for name, layers, pads, mcu, tags in boards:
+            folder = self.dir / "boards" / name
+            folder.mkdir(parents=True)
+            for f in ("unrouted.kicad_pcb", "board.kicad_pcb", "board.kicad_pro", "board.kicad_dru"):
+                (folder / f).write_text(BOARD)
+            rows.append({"id": name, "copper_layers": layers, "pads": pads})
+            features[name] = {"mcu": mcu, "tags": tags}
+        (self.dir / "manifest.json").write_text(json.dumps(rows))
+        (self.dir / "features.json").write_text(json.dumps(features))
+
+    def test_families_come_from_the_corpus_description_of_the_board(self):
+        self.make([("a", 2, 80, ["stm32"], []), ("b", 4, 40, [], ["switching-regulator"]),
+                   ("c", 2, 60, ["rp2040"], ["motor-power"])])
+        self.assertEqual([e.name for e in corpus.load(self.dir)], ["b", "c", "a"])  # smallest first
+        for family, name in (("mcu", "a"), ("power", "b"), ("motor", "c")):
+            self.assertEqual([e.name for e in corpus.load(self.dir, family=family)], [name])
+
+    def test_the_unrouted_board_is_the_input_and_tiers_do_not_apply(self):
+        self.make([("a", 2, 80, [], [])])
+        entry = corpus.load(self.dir)[0]
+        self.assertEqual(entry.board.name, "unrouted.kicad_pcb")
+        self.assertIsNone(entry.router_input)
+        self.assertEqual(corpus.load(self.dir, tier="A"), [])
+
+    def test_routing_sees_the_boards_own_rules_and_refills_zones(self):
+        self.make([("a", 2, 80, [], [])])
+        entry, jar, calls = corpus.load(self.dir)[0], self.dir / "f.jar", []
+        jar.write_text("")
+
+        def exchange(work, *args):
+            src = Path(args[1])
+            calls.append((args[0], src.with_suffix(".kicad_pro").exists(), src.with_suffix(".kicad_dru").exists(),
+                          args[4:]))
+            Path(args[2] if args[0] == "strip" else args[3]).write_text(BOARD)
+
+        def freerouting(jar, dsn, ses, timeout):
+            ses.write_text("x")
+            return "ok"
+
+        with mock.patch.object(run, "_exchange", exchange), mock.patch.object(run, "_freerouting", freerouting), \
+                mock.patch.object(score, "drc_counts", return_value={"errors": 0, "unconnected": 0}):
+            got = run.route_board(entry, jar, runs=1, keep=self.dir / "kept")
+        self.assertEqual(got["board"], "a")
+        self.assertEqual(calls, [("strip", True, True, ()), ("import", True, True, ("fill",))])
+        self.assertTrue((self.dir / "kept" / "a.kicad_dru").exists())
+
+
+class TestExchange(unittest.TestCase):
+    def test_repeated_reference_designators_are_made_unique_for_the_router(self):
+        class Footprint:  # KiCad will not write a Specctra file when two footprints share a reference
+            def __init__(self, ref):
+                self.ref = ref
+
+            def GetReference(self):
+                return self.ref
+
+            def SetReference(self, ref):
+                self.ref = ref
+
+        with mock.patch.dict("sys.modules", {"pcbnew": mock.MagicMock()}):
+            from irona.bench import kicad_exchange
+        parts = [Footprint(r) for r in ("R1", "G***", "G***", "", "R1_2", "R1")]
+        kicad_exchange.unique_references(parts)
+        self.assertEqual([p.ref for p in parts], ["R1", "G***", "G***_2", "X", "R1_2", "R1_3"])

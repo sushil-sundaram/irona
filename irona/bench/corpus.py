@@ -1,11 +1,13 @@
-"""The PCBWorld real-board set (D3), as its preparation scripts lay it out on disk.
+"""The board sets the benchmark routes: PCBWorld's real boards (D3) and punkfab's pcb-corpus.
 
-Irona ships none of the boards: `tools/bench/README.md` says how to build the set from the public PCBench repository.
-Tiers follow the paper: D3-A is the first 100 boards by pad count (one of which KiCad's engine cannot load), D3-B
+Irona ships none of the boards: `tools/bench/README.md` says where to get each set. pcb-corpus boards are current KiCad
+designs with their own rules; their families come from the corpus's own reading of each board, which it calls a guess.
+PCBWorld's tiers follow the paper: D3-A is the first 100 boards by pad count (one of which KiCad's engine cannot load), D3-B
 the rest up to 100 pads, D3-C those above 100.
 """
 
 import csv
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,25 +34,48 @@ class Entry:
     folder: Path
     pads: int
     tier: str
+    tags: Optional[List[str]] = None  # families, where the set says what is on a board
+    file: str = BOARD_FILE
 
     @property
     def board(self) -> Path:
-        return self.folder / BOARD_FILE
+        return self.folder / self.file
 
     @property
     def router_input(self) -> Optional[Path]:
         """PCBWorld's own unrouted board for the rule-based routers, with its .dsn and .kicad_pro beside it."""
+        if self.file != BOARD_FILE:
+            return None
         stem = BOARD_FILE.replace(".kicad_pcb", "_unrouted")
         board = self.folder.parent.with_name(self.folder.parent.name + "_dsn") / self.folder.name / (stem + ".kicad_pcb")
         return board if all(board.with_suffix(x).exists() for x in (".kicad_pcb", ".dsn", ".kicad_pro")) else None
 
     def families(self) -> List[str]:
+        if self.tags is not None:
+            return self.tags
         return [f for f, pattern in FAMILIES.items() if re.search(pattern, self.name, re.IGNORECASE)]
 
 
+def _load_pcb_corpus(root: Path, family: Optional[str]) -> List[Entry]:
+    features = json.loads((root / "features.json").read_text(encoding="utf-8"))
+    rows = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    out = []
+    for index, row in enumerate(sorted(rows, key=lambda r: (r["pads"], r["id"])), 1):
+        about = features[row["id"]]
+        tags = [name for name, found in (("motor", "motor-power" in about["tags"]),
+                                         ("power", "switching-regulator" in about["tags"]),
+                                         ("mcu", {"stm32", "esp32"} & set(about["mcu"]))) if found]
+        entry = Entry(index, row["id"], root / "boards" / row["id"], row["pads"], "corpus", tags, "unrouted.kicad_pcb")
+        if family is None or family in tags:
+            out.append(entry)
+    return out
+
+
 def load(root: Path, tier: Optional[str] = None, family: Optional[str] = None) -> List[Entry]:
-    """Boards under `root` (the folder holding the <NNNN>_<name> directories), smallest first."""
+    """Boards under `root` (PCBWorld's <NNNN>_<name> directories, or a pcb-corpus clone), smallest first."""
     root = Path(root)
+    if (root / "manifest.json").exists():
+        return [] if tier else _load_pcb_corpus(root, family)
     table = root / CSV_FILE
     if not table.exists():
         raise MissingInput(f"{table} not found: build the board set first (tools/bench/README.md)")

@@ -696,7 +696,7 @@ def main(argv=None) -> int:
     before.add_argument("--bare", help="the same board with no tracks or vias")
     before.add_argument("--open-before", type=int, help="open connections on the bare board")
     b = bench.add_parser("run", help="route benchmark boards with Freerouting and score them")
-    b.add_argument("corpus", help="folder of <NNNN>_<name> boards (tools/bench/README.md)")
+    b.add_argument("corpus", help="PCBWorld boards or a pcb-corpus clone (tools/bench/README.md)")
     b.add_argument("--jar", required=True, help="Freerouting jar (the paper uses 2.1.0)")
     b.add_argument("--out", required=True, help="write results here (JSON)")
     b.add_argument("--tier", choices=("A", "B", "C"))
