@@ -24,6 +24,7 @@ class Geometry:
     box: Box
     pads: Dict[str, Tuple[float, float]]
     through_hole: bool = False
+    copper: Tuple[Tuple[str, Box], ...] = ()  # (pad number, its box), every piece of copper
 
 
 def _library_dirs() -> List[Path]:
@@ -109,16 +110,22 @@ def read(node: list) -> Geometry:
     footprint_angle = float(at[3]) if at and len(at) > 3 else 0.0  # board footprints: pad angles are absolute
     pads: Dict[str, Tuple[float, float]] = {}
     corners: List[Tuple[float, float]] = []
+    copper: List[Tuple[str, Box]] = []
     through = False
     for pad in sexpr.children(node, "pad"):
         p, size = sexpr.child(pad, "at"), sexpr.child(pad, "size")
         x, y = float(p[1]), float(p[2])
         angle = (float(p[3]) if len(p) > 3 else 0.0) - footprint_angle
         w, h = (float(size[1]), float(size[2])) if size else (0.0, 0.0)
+        own = []
         for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             dx, dy = _turn(sx * w / 2, sy * h / 2, angle)
-            corners.append((x + dx, y + dy))
+            own.append((x + dx, y + dy))
+        corners += own
         number = pad[1] if len(pad) > 1 and isinstance(pad[1], str) else ""
+        if number:
+            copper.append((number, (min(c[0] for c in own), min(c[1] for c in own),
+                                    max(c[0] for c in own), max(c[1] for c in own))))
         if number:
             pads.setdefault(number, (x, y))
         through = through or (len(pad) > 2 and pad[2] in ("thru_hole", "np_thru_hole"))
@@ -128,4 +135,4 @@ def read(node: list) -> Geometry:
         points = [(0.0, 0.0)]
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     box = tuple(round(v, 4) for v in (min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin))
-    return Geometry(box, pads, through)
+    return Geometry(box, pads, through, tuple(copper))

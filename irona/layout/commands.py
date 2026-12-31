@@ -16,6 +16,7 @@ from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import footprints, place, settings
 from irona.schgen.build import project_name
+from irona import rules
 from irona.rules.kicad_files import netclass_values
 
 ORIGIN = (50.0, 50.0)  # where a new board's top-left corner sits on the sheet
@@ -204,6 +205,7 @@ class Scene:
     items: List["place.Item"]
     obstacles: List[place.Box]
     supplies: Set[str]
+    apart: Optional["place.Apart"] = None
 
 
 def scene(project_dir: Path, pcb: Path, data: Dict[str, Any]) -> Union[Scene, Findings]:
@@ -248,6 +250,7 @@ def scene(project_dir: Path, pcb: Path, data: Dict[str, Any]) -> Union[Scene, Fi
         item = place.Item(ref, geo.box, geo.pads,
                           {p: n for p, n in components.get(ref, {}).get("pins", {}).items()
                            if not n.startswith("unconnected-")}, components.get(ref, {}).get("value", ""))
+        item.copper = tuple((item.nets.get(number, ""), box) for number, box in geo.copper)
         seen.add(ref)
         if ref not in components or bottom:  # holes, logos, the other side: never moved
             if not bottom or geo.through_hole:
@@ -274,7 +277,11 @@ def scene(project_dir: Path, pcb: Path, data: Dict[str, Any]) -> Union[Scene, Fi
     placed = {i.ref for i in items}  # settings may name parts that are not moved here
     where.edge = {r: s for r, s in where.edge.items() if r in placed}
     where.anchors = {r: a for r, a in where.anchors.items() if r in placed}
-    return Scene(pcb, data, cfg, where, area, edges, items, obstacles, supplies)
+    try:
+        apart = place.Apart(rules.load(project_dir).isolation())
+    except rules.PackError as e:
+        return [finding("rules/project.toml", "BOARD_SETTINGS_INVALID", "your_call", str(e))]
+    return Scene(pcb, data, cfg, where, area, edges, items, obstacles, supplies, apart)
 
 
 def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -> Tuple[Findings, Dict[str, Any]]:
@@ -292,7 +299,8 @@ def place_board(project_dir: Path, force: bool = False, dry_run: bool = False) -
         return found, {}
     cfg, where, area, edges = found.cfg, found.where, found.area, found.edges
     items, obstacles, supplies = found.items, found.obstacles, found.supplies
-    result = place.place(items, area, supplies, where, keepouts=cfg.keepouts, obstacles=obstacles, edges=edges)
+    result = place.place(items, area, supplies, where, keepouts=cfg.keepouts, obstacles=obstacles, edges=edges,
+                         apart=found.apart)
 
     moves = {r: list(p) for r, p in result.positions.items()}
     x = area[2] + 5

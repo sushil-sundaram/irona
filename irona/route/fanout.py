@@ -2,7 +2,7 @@
 the pad reaches the pour on the other layers even where the pour beside it is cut up by tracks. Pure geometry."""
 
 import math
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Callable, Dict, List, Set, Tuple
 
 from irona.board import Board, segment_box_distance, segment_segment_distance
 
@@ -30,20 +30,27 @@ def _exposed_pad(board: Board, pad):
     return max(larger, key=area) if larger else None
 
 
-def _stub_clear(board, pad, start, end, width, clearance, tracks, vias) -> bool:
+def _stub_clear(board, pad, start, end, width, keep, tracks, vias) -> bool:
     layer, net = pad["copper_layers"][0], pad["net_name"]
     return (all(p["net_name"] == net or layer not in p["copper_layers"]
-                or segment_box_distance(start, end, p["box"]) >= clearance + width / 2 for p in board.pads)
+                or segment_box_distance(start, end, p["box"]) >= keep(net, p["net_name"]) + width / 2
+                for p in board.pads)
             and all(name == net or on != layer
-                    or segment_segment_distance(start, end, a, b) >= (width + w) / 2 + clearance
+                    or segment_segment_distance(start, end, a, b) >= (width + w) / 2 + keep(net, name)
                     for a, b, w, on, name in tracks)
-            and all(name == net or segment_segment_distance(start, end, c, c) >= width / 2 + r + clearance
+            and all(name == net or segment_segment_distance(start, end, c, c) >= width / 2 + r + keep(net, name)
                     for c, r, name in vias))
 
 
-def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Copper, List[str]]:
-    """(tracks and vias to add, the pads no via could be placed for, as REF.PAD)."""
-    radius, clearance = rules["via_diameter"] / 2, rules["clearance"]
+def _keeper(clearance: float, apart) -> Callable[[str, str], float]:
+    """The clearance between two nets: the board's, or what an [[isolation]] rule asks when that is more."""
+    return lambda a, b: max(clearance, apart(a, b)) if apart else clearance
+
+
+def fanout(board: Board, nets: Set[str], rules: Dict[str, float], apart=None) -> Tuple[Copper, List[str]]:
+    """(tracks and vias to add, the pads no via could be placed for, as REF.PAD). `apart(net, net)` gives the mm
+    two nets must stay from each other."""
+    radius, keep = rules["via_diameter"] / 2, _keeper(rules["clearance"], apart)
     x0, y0, x1, y1 = board.board_rect
     inset = rules.get("edge_clearance", 0.5) + radius  # KiCad's own default is 0.5
     centres = {f["ref"]: f["at"] for f in board.footprints}
@@ -66,7 +73,7 @@ def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Coppe
         inner = _exposed_pad(board, pad)
         if inner is not None:
             x, y = (min(max(at[i], inner["box"][i] + width / 2), inner["box"][i + 2] - width / 2) for i in (0, 1))
-            if math.dist(at, (x, y)) <= 2.5 and _stub_clear(board, pad, at, (x, y), width, clearance, tracks, vias):
+            if math.dist(at, (x, y)) <= 2.5 and _stub_clear(board, pad, at, (x, y), width, keep, tracks, vias):
                 out["tracks"].append(_stub(net, layer, width, at, (x, y)))
                 tracks.append((at, (x, y), width, layer, net))
                 continue
@@ -81,22 +88,22 @@ def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Coppe
                 elif other["net_name"] == net:
                     gap = 0.05
                 else:
-                    gap = clearance
+                    gap = keep(net, other["net_name"])
                     if layer in other["copper_layers"] \
-                            and segment_box_distance(at, via, other["box"]) < clearance + width / 2:
+                            and segment_box_distance(at, via, other["box"]) < gap + width / 2:
                         return False
                 if _box_point(other["box"], via) < radius + gap:
                     return False
             for start, end, w, on, name in tracks:
                 if name != net:
-                    if segment_segment_distance(via, via, start, end) < radius + w / 2 + clearance:
+                    if segment_segment_distance(via, via, start, end) < radius + w / 2 + keep(net, name):
                         return False
-                    if on == layer and segment_segment_distance(at, via, start, end) < (width + w) / 2 + clearance:
+                    if on == layer and segment_segment_distance(at, via, start, end) < (width + w) / 2 + keep(net, name):
                         return False
             for centre, r, name in vias:
-                if math.dist(via, centre) < radius + r + (0.1 if name == net else clearance):
+                if math.dist(via, centre) < radius + r + (0.1 if name == net else keep(net, name)):
                     return False
-                if name != net and segment_segment_distance(at, via, centre, centre) < width / 2 + r + clearance:
+                if name != net and segment_segment_distance(at, via, centre, centre) < width / 2 + r + keep(net, name):
                     return False
             return True
 
@@ -121,3 +128,67 @@ def fanout(board: Board, nets: Set[str], rules: Dict[str, float]) -> Tuple[Coppe
         else:
             missed.append(f"{pad['fp_ref']}.{pad['num']}")
     return out, missed
+
+
+def beside(board: Board, via: Dict[str, Any], count: int, rules: Dict[str, float], apart=None) -> Copper:
+    """Up to `count` vias next to `via`, joined to it on both outer layers, so that a current too large for one
+    barrel is shared. Each is clear of everything on other nets, on both layers, and outside every pad."""
+    net, at = via["net_name"], via["at"]
+    size, drill, keep = via["size"], via.get("drill", rules["via_drill"]), _keeper(rules["clearance"], apart)
+    radius = size / 2
+    x0, y0, x1, y1 = board.board_rect
+    inset = rules.get("edge_clearance", 0.5) + radius
+    tracks = [(t["start"], t["end"], t["width_mm"], t["layer"], t["net_name"]) for t in board.tracks]
+    vias = [(v["at"], v["size"] / 2, v["net_name"]) for v in board.vias]
+    widths = {layer: max([w for a, b, w, on, name in tracks if name == net and on == layer
+                          and segment_segment_distance(a, b, at, at) < radius], default=size)
+              for layer in ("F.Cu", "B.Cu")}
+    out: Copper = {"tracks": [], "vias": []}
+
+    def clear(spot, start) -> bool:
+        if not (x0 + inset <= spot[0] <= x1 - inset and y0 + inset <= spot[1] <= y1 - inset):
+            return False
+        for pad in board.pads:
+            own = pad["net_name"] == net
+            if _box_point(pad["box"], spot) < radius + (0.05 if own else keep(net, pad["net_name"])):
+                return False
+            if not own and any(layer in pad["copper_layers"]
+                               and segment_box_distance(start, spot, pad["box"]) < keep(net, pad["net_name"]) + w / 2
+                               for layer, w in widths.items()):
+                return False
+        for a, b, w, on, name in tracks:
+            if name != net and (segment_segment_distance(spot, spot, a, b) < radius + w / 2 + keep(net, name)
+                                or segment_segment_distance(start, spot, a, b) < (widths.get(on, 0) + w) / 2 + keep(net, name)):
+                return False
+        for centre, r, name in vias:
+            # holes keep their distance from each other whichever net they are on
+            if math.dist(spot, centre) < radius + r + (0.1 if name == net else keep(net, name)):
+                return False
+            if name != net and segment_segment_distance(start, spot, centre, centre) < max(widths.values()) / 2 + r + keep(net, name):
+                return False
+        return True
+
+    placed = [list(at)]
+    while len(out["vias"]) < count:
+        spot = None
+        for reach in (0.1, 0.25, 0.4, 0.7):
+            for start in placed:
+                for dx, dy in DIRECTIONS:
+                    far = size + reach
+                    p = (round(start[0] + dx * far, 3), round(start[1] + dy * far, 3))
+                    if clear(p, start):
+                        spot = p
+                        break
+                if spot:
+                    break
+            if spot:
+                break
+        if not spot:
+            break
+        for layer, w in widths.items():
+            out["tracks"].append(_stub(net, layer, w, start, spot))
+            tracks.append((start, spot, w, layer, net))
+        out["vias"].append({"net": net, "at": list(spot), "size": size, "drill": drill, "layers": ["F.Cu", "B.Cu"]})
+        vias.append((spot, radius, net))
+        placed.append(list(spot))
+    return out

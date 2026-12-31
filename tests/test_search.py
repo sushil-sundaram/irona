@@ -77,6 +77,19 @@ class TestLimits(unittest.TestCase):
         self.assertEqual(explore.widths_for_drop(board, [dict(load, current_a=99)])["V"], explore.WIDEST_MM)
 
 
+class TestScatter(unittest.TestCase):
+    def test_the_largest_part_goes_down_first_however_few_pads_it_has(self):
+        # the coil fits only while the board is empty; the chips, with more pads, fit around it
+        coil = part("L1", {"1": "S", "2": "OUT"}, 12.0)
+        coil.box = (-6.0, -6.0, 6.0, 6.0)
+        chips = [place.Item(f"U{n}", (-1, -1, 1, 1), {"1": (-1, 0), "2": (1, 0), "3": (0, 1)}, {}) for n in range(10)]
+        items = [coil] + chips
+        space = search.Space(items, (0.0, 0.0, 20.0, 20.0), [], [], {}, {}, {})
+        start = {i.ref: (8.0, 8.0, 0) for i in items}
+        rng = random.Random(1)
+        self.assertGreaterEqual(sum(space.scatter(start, rng) is not None for _ in range(10)), 8)
+
+
 class TestShrink(unittest.TestCase):
     def test_both_sides_end_as_small_as_still_fits(self):
         fits = lambda w, h: w >= 23 and h >= 14 and w * h >= 400  # noqa: E731
@@ -130,6 +143,10 @@ class TestScore(unittest.TestCase):
         ref = "Zone [GND] on F.Cu, priority 0 / Pad 4 [GND] of Y1 on F.Cu"
         errors = [{"code": "KICAD_STARVED_THERMAL", "ref": ref}, {"code": "KICAD_CLEARANCE", "ref": ref}]
         self.assertEqual(explore.starved_pads(errors), [("Y1", "4")])
+
+    def test_starved_through_hole_pads_are_read_too(self):
+        errors = [{"code": "KICAD_STARVED_THERMAL", "ref": "Zone [GND] on F.Cu, priority 0 / PTH pad 4 [GND] of J4"}]
+        self.assertEqual(explore.starved_pads(errors), [("J4", "4")])
 
     def test_switch_nets_join_an_inductor_to_a_chip(self):
         parts = [{"ref": "U1", "pins": {"1": "SW", "2": "VIN", "3": "GND"}},

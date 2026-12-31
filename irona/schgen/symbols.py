@@ -167,7 +167,7 @@ def from_sexpr(lib_id: str, node: list) -> Symbol:
                             (_units(float(at[1]), f"{lib_id} pin {num}"),
                              _units(-float(at[2]), f"{lib_id} pin {num}")),
                             _SIDE_OF_ANGLE[angle], "hide" in item or bool(hide and "yes" in hide)))
-    if not pins:
+    if not pins and not lib_id.startswith("Mechanical:"):  # mounting holes and fiducials
         raise SymbolError(f"{lib_id} has no pins")
     if not points:
         points = [(p.at[0] * GRID, p.at[1] * GRID) for p in pins]

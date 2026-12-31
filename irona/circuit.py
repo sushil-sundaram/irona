@@ -229,7 +229,9 @@ def check(data: Dict[str, Any]) -> List[str]:
     problems = []
     if not data["components"]:
         problems.append("no components (are the schematic's symbols in its libraries?)")
-    bare = [c["ref"] for c in data["components"] if not c["pins"]]
+    mechanical = ("MountingHole:", "Fiducial:")  # footprint libraries of parts that join nothing
+    bare = [c["ref"] for c in data["components"]
+            if not c["pins"] and not str(c.get("footprint", "")).startswith(mechanical)]
     if bare:
         problems.append(f"{len(bare)} part(s) have no pins in the netlist: {', '.join(bare[:8])}")
     pinless_nets = [n["name"] for n in data["nets"] if "??" in n["name"]]

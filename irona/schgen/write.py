@@ -81,8 +81,10 @@ class _Page:
                hide_ref: bool = False, hide_value: bool = False, fields: Optional[Dict[str, str]] = None) -> None:
         self.libs[symbol.lib_id] = ["symbol", quote(symbol.lib_id)] + symbol.sexpr[2:]
         turn = 90 if placed.rotation in (90, 270) else 0  # keeps the fields horizontal
+        # a mounting hole is not bought: KiCad's parity check wants the symbol to say what its footprint says
+        in_bom = text(sexpr.value(sexpr.child(symbol.sexpr, "in_bom"), default="yes"))
         node = ["symbol", ["lib_id", quote(symbol.lib_id)], _at(placed.at, placed.rotation), ["unit", "1"],
-                ["exclude_from_sim", "no"], ["in_bom", "yes"], ["on_board", "yes"], ["dnp", "no"], self.uid(ref),
+                ["exclude_from_sim", "no"], ["in_bom", in_bom], ["on_board", "yes"], ["dnp", "no"], self.uid(ref),
                 _property("Reference", ref, ref_at, turn, hide_ref),
                 _property("Value", value, value_at, turn, hide_value),
                 _property("Footprint", footprint, placed.at, hide=True)]
