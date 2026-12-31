@@ -4,6 +4,7 @@ parts that belong to it (nearest pad first), then whatever is left. A part takes
 rings around its anchor pad that gives the shortest connection to it.
 """
 
+import fnmatch
 import math
 import re
 from dataclasses import dataclass, field
@@ -26,6 +27,25 @@ class Item:
     pads: Dict[str, Tuple[float, float]]
     nets: Dict[str, str]
     value: str = ""
+    copper: Tuple[Tuple[str, Box], ...] = ()  # (net, pad box in the footprint's own coordinates)
+
+
+class Apart:
+    """The mm two nets must stay from each other, from the [[isolation]] rules of rules/project.toml."""
+
+    def __init__(self, groups):
+        self.groups, self.known = list(groups), {}
+
+    def __bool__(self) -> bool:
+        return bool(self.groups)
+
+    def __call__(self, a: str, b: str) -> float:
+        if (a, b) not in self.known:
+            def among(net, patterns):
+                return any(net == p or fnmatch.fnmatchcase(net, p) for p in patterns)
+            self.known[a, b] = max([mm for x, y, mm in self.groups
+                                    if (among(a, x) and among(b, y)) or (among(a, y) and among(b, x))], default=0.0)
+        return self.known[a, b]
 
 
 @dataclass
@@ -57,6 +77,11 @@ def box_at(item: Item, position: Position) -> Box:
 def pad_at(item: Item, position: Position, number: str) -> Tuple[float, float]:
     dx, dy = turn(*item.pads[number], position[2])
     return position[0] + dx, position[1] + dy
+
+
+def copper_at(item: Item, position: Position) -> List[Tuple[str, Box]]:
+    """The item's pads, by net, where they are at `position`."""
+    return [(net, box_at(Item(item.ref, box, {}, {}), position)) for net, box in item.copper]
 
 
 def _capacitance(value: str) -> float:
@@ -94,8 +119,10 @@ def _step(r: float) -> float:
 
 class _Board:
     def __init__(self, area: Box, keepouts: List[Box], items: Dict[str, Item], halo: Dict[str, float],
-                 edges: list):
+                 edges: list, apart: Optional[Apart] = None):
         self.area, self.items, self.halo, self.edges = area, items, halo, edges
+        self.apart = apart
+        self.copper: Dict[str, List[Tuple[str, Box]]] = {}  # of the parts that are down
         rect = {area[0], area[2]}, {area[1], area[3]}
         # a plain rectangle needs no polygon test
         self.shaped = any(not (p[0] in rect[0] or p[1] in rect[1]) for e in edges for p in e) or len(edges) > 4
@@ -126,8 +153,22 @@ class _Board:
                 return False
         return True
 
+    def isolated(self, item: Item, position: Position) -> bool:
+        """Whether every pad keeps the distance its net needs from the pads already down."""
+        if not self.apart:
+            return True
+        for net, (x0, y0, x1, y1) in copper_at(item, position):
+            for ref, pads in self.copper.items():
+                if ref == item.ref:
+                    continue
+                for other, (a0, b0, a1, b1) in pads:
+                    need = self.apart(net, other)
+                    if need and math.hypot(max(a0 - x1, x0 - a1, 0), max(b0 - y1, y0 - b1, 0)) < need:
+                        return False
+        return True
+
     def legal(self, item: Item, position: Position, inside: float = INSIDE) -> bool:
-        return self.fits(item.ref, box_at(item, position), inside)
+        return self.fits(item.ref, box_at(item, position), inside) and self.isolated(item, position)
 
     def put(self, item: Item, position: Position, reason: str) -> None:
         position = (round(position[0], 3), round(position[1], 3), position[2])
@@ -136,6 +177,8 @@ class _Board:
         h = self.halo.get(item.ref, 0.0)
         x0, y0, x1, y1 = box_at(item, position)
         self.taken.append((x0 - h, y0 - h, x1 + h, y1 + h))
+        if self.apart:
+            self.copper[item.ref] = copper_at(item, position)
 
     def near(self, item: Item, target: Tuple[float, float], pad: Optional[str], reason: str) -> bool:
         """The free position whose `pad` (else centre) lies closest to `target`."""
@@ -158,7 +201,8 @@ class _Board:
                 for rotation, box, (px, py) in shapes:
                     dx, dy = x + px - target[0], y + py - target[1]
                     distance = dx * dx + dy * dy
-                    if distance < limit and self.fits(item.ref, (x + box[0], y + box[1], x + box[2], y + box[3])):
+                    if (distance < limit and self.fits(item.ref, (x + box[0], y + box[1], x + box[2], y + box[3]))
+                            and self.isolated(item, (x, y, rotation))):
                         best, limit = (math.sqrt(distance), (x, y, rotation)), distance - 1e-9
             # a later ring can still bring the pad closer, but not once it is this far beyond the best
             if best and r > best[0] + longest:
@@ -243,12 +287,12 @@ def net_is_supply(net: str, supplies: Set[str]) -> bool:
 
 def place(items: List[Item], area: Box, supplies: Set[str], cfg: Placement,
           keepouts: Optional[List[Box]] = None, obstacles: Optional[List[Box]] = None,
-          edges: Optional[list] = None) -> Result:
+          edges: Optional[list] = None, apart: Optional[Apart] = None) -> Result:
     """`area` is the outline; `cfg.fixed` and `keepouts` are relative to its top-left corner."""
     ax0, ay0 = area[0], area[1]
     by_ref = {p.ref: p for p in items}
     board = _Board(area, [(k[0] + ax0, k[1] + ay0, k[2] + ax0, k[3] + ay0) for k in keepouts or []]
-                   + list(obstacles or []), by_ref, cfg.halo_mm, list(edges or []))
+                   + list(obstacles or []), by_ref, cfg.halo_mm, list(edges or []), apart)
     done: Set[str] = set()
 
     def finish(item: Item, ok: bool) -> None:

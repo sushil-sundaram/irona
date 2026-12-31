@@ -161,7 +161,15 @@ def render_dru(rs: RuleSet, classes: Optional[Dict[str, float]] = None) -> str:
             if clr > rs.clearance(side == "outer") + 1e-9:
                 q = _quote(name)
                 apart(f"net class {name}", side, f"A.hasNetclass('{q}') || B.hasNetclass('{q}')", clr)
-    if classes:
+    for first, second, mm in rs.isolation():
+        def any_of(item: str, nets: List[str]) -> str:
+            return "(" + " || ".join(f"{item}.NetName == '{_quote(n)}'" for n in nets) + ")"
+
+        condition = (f"({any_of('A', first)} && {any_of('B', second)}) || "
+                     f"({any_of('A', second)} && {any_of('B', first)})")
+        for side in sides:
+            apart(f"isolation {mm:g} mm, {first[0]} to {second[0]}", side, condition, mm)
+    if classes or rs.isolation():
         spacing.sort(key=lambda x: x[0])
     for _, name, body in spacing:
         rule(name, *body)

@@ -14,6 +14,7 @@ from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import settings as layout_settings
 from irona.layout.commands import _backup, _kicad_python, _project
+from irona import rules as rule_packs
 from irona.rules.kicad_files import netclass_values
 from irona.route import exchange, select, tools
 
@@ -62,6 +63,7 @@ class Job:
         currents = json.loads(sim.read_text(encoding="utf-8")).get("load_currents_A", {}) if sim.exists() else {}
         self.currents = {n: float(a) for n, a in currents.items()}
         self.rules = self._rules()
+        self.ruleset = rule_packs.load(self.project, layers=self.layers)
 
     def _rules(self) -> Dict[str, float]:
         """The Default net class, raised to the board minimums."""
@@ -177,6 +179,8 @@ def route_critical(project_dir: Path, force: bool = False, dry_run: bool = False
             return [finding("placement.toml", "ROUTE_SETTINGS_INVALID", "your_call", p) for p in e.problems], {}
     nets = select.critical_nets(job.data["components"], job.currents, hot, job.zone_nets, job.cfg["critical"],
                                 job.cfg["min_current_a"])
+    # KiCadRoutingTools has one clearance for everything: nets that need more room are Freerouting's
+    nets = [n for n in nets if not spaced(job.ruleset, n)]
     info: Dict[str, Any] = {"nets": nets, "written": False}
     if not nets:
         return [finding("", "NO_CRITICAL_NETS", "suggested", "No net is critical; nothing to do.")], info
@@ -255,12 +259,87 @@ def keep_planes(dsn: str) -> str:
     return layer.sub(lambda m: m.group(1) + ("power)" if m.group(2) in mostly else "signal)"), dsn)
 
 
+_CLASS = re.compile(r"\(class\s+")
+
+
+def _block(text: str, start: int) -> str:
+    """The bracketed expression starting at `start`; brackets inside quoted names do not count."""
+    depth, quoted = 0, False
+    for i in range(start, len(text)):
+        c = text[i]
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and c in "()":
+            depth += 1 if c == "(" else -1
+            if not depth:
+                return text[start:i + 1]
+    raise ValueError("unbalanced DSN")
+
+
+def spaced(rs, net: str) -> bool:
+    """Whether the rules ask more than the usual clearance around this net, for its voltage or an [[isolation]]."""
+    return rs.voltage_between(net, "") > 0 and rs.clearance_between(net, "", True) > rs.clearance(True) + 1e-9 or any(
+        net == p or fnmatch.fnmatchcase(net, p) for a, b, _ in rs.isolation() for p in a + b)
+
+
+def isolate(dsn: str, rs) -> str:
+    """The DSN with the clearances of the voltage and [[isolation]] rules, which KiCad's export leaves out: nets that
+    need more room get classes of their own, and each pair of classes its class-to-class clearance."""
+    groups = rs.isolation() if rs else []
+    if not groups and not (rs and rs.voltage_bands()):
+        return dsn
+
+    def kind(net: str) -> tuple:
+        return (rs.net_voltage(net),) + tuple(any(net == p or fnmatch.fnmatchcase(net, p) for p in side)
+                                              for a, b, _ in groups for side in (a, b))
+
+    def apart(a: str, b: str) -> int:  # um; 0 when the class rules already say enough
+        mm = rs.clearance_between(a, b, True)
+        return round(mm * 1000) if mm > rs.clearance(True) + 1e-9 else 0
+
+    plain = (0.0,) + (False,) * (2 * len(groups))
+    made: List[Tuple[str, str]] = []  # (class as written, one of its nets)
+    at = 0
+    while True:
+        found = _CLASS.search(dsn, at)
+        if not found:
+            break
+        old = _block(dsn, found.start())
+        # names come first, then (circuit ...) and (rule ...); a quoted name may hold brackets
+        head = re.match(r"\(class(?:\s+" + _NAME + r")*\s*", old).end()
+        body = old[head:-1]
+        name, *nets = re.findall(_NAME, old[len("(class"):head])
+        kinds: Dict[tuple, List[str]] = {}
+        for net in nets:
+            kinds.setdefault(kind(net.strip('"')), []).append(net)
+        blocks = []
+        for n, (key, members) in enumerate(sorted(kinds.items())):
+            label = name if key == plain else f'"{name.strip(chr(34))}~{n}"'
+            within = apart(members[0].strip('"'), members[-1].strip('"'))
+            own = body
+            if within:
+                own = re.sub(r"\(clearance\s+([\d.]+)\)",
+                             lambda m: f"(clearance {max(float(m.group(1)), within):g})", body, count=1)
+            blocks.append(f"(class {label} {' '.join(members)}\n      {own})")
+            made.append((label, members[0].strip('"')))
+        new = "\n    ".join(blocks) or old
+        dsn = dsn[:found.start()] + new + dsn[found.start() + len(old):]
+        at = found.start() + len(new)
+    pairs = [f"(class_class (classes {a} {b}) (rule (clearance {um})))"
+             for i, (a, na) in enumerate(made) for b, nb in made[i + 1:] for um in [apart(na, nb)] if um]
+    if pairs:
+        start = dsn.index("(network")
+        end = start + len(_block(dsn, start)) - 1
+        dsn = dsn[:end] + "  " + "\n    ".join(pairs) + "\n  " + dsn[end:]
+    return dsn
+
+
 def _freerouting(job: Job, passes: int = MAX_PASSES) -> Optional[Findings]:
     """Routes what is left on the scratch board. Returns findings only when it could not."""
     jar, java = tools.freerouting_jar(), tools.java()
     dsn, ses = job.work / "board.dsn", job.work / "board.ses"
     job.edit("dsn", dsn=str(dsn))
-    dsn.write_text(keep_planes(dsn.read_text(encoding="utf-8")), encoding="utf-8")
+    dsn.write_text(isolate(keep_planes(dsn.read_text(encoding="utf-8")), getattr(job, "ruleset", None)), encoding="utf-8")
     limit = int(job.cfg["time_limit_s"])
     cmd = [java, "-Dgui.enabled=false", "-jar", str(jar), "--usage_and_diagnostic_data.disable_analytics=true",
            "-de", str(dsn), "-do", str(ses), "-mp", str(passes),

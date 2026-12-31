@@ -11,6 +11,8 @@ from tests.test_board import _board, _part
 
 from irona import rules
 from irona.drc import DRCEngine
+from irona.layout import place, search
+from irona.route.commands import isolate
 from irona.rules import kicad_files
 
 
@@ -292,3 +294,53 @@ class TestKiCadDRC(ProjectTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ISOLATION = '[[isolation]]\nbetween = [["AC_*"], ["+5V", "GND"]]\nmm = 8.0\n'
+
+
+class TestIsolation(unittest.TestCase):
+    def setUp(self):
+        self.project = _project_with(ISOLATION)
+        self.addCleanup(shutil.rmtree, self.project)
+        self.rules = rules.load(self.project)
+
+    def test_the_two_sides_are_kept_apart_and_nothing_else_is(self):
+        self.assertEqual(self.rules.isolation_mm("AC_L", "GND"), 8.0)
+        self.assertEqual(self.rules.isolation_mm("GND", "AC_N"), 8.0)
+        self.assertEqual(self.rules.isolation_mm("AC_L", "AC_N"), 0.0)
+        self.assertEqual(self.rules.clearance_between("+5V", "AC_L", True), 8.0)
+
+    def test_the_rules_file_says_so_last(self):
+        text = kicad_files.render_dru(self.rules)
+        rule = text[text.rindex("(rule "):]
+        self.assertIn("isolation 8 mm", rule)
+        self.assertIn("A.NetName == 'AC_*'", rule)
+        self.assertIn("(min 8mm)", rule)
+
+    def test_a_distance_without_two_sides_is_refused(self):
+        (self.project / "rules" / "project.toml").write_text('[[isolation]]\nbetween = [["AC_*"]]\nmm = 8\n')
+        with self.assertRaises(rules.PackError):
+            rules.load(self.project)
+
+    def test_the_router_gets_classes_and_the_distance_between_them(self):
+        dsn = ('(pcb x\n (network\n    (net AC_L (pins J1-1))\n    (class kicad_default AC_L GND +5V SIG "a-(1)"\n'
+               '      (circuit (use_via V))\n      (rule (width 200) (clearance 200))\n    )\n  )\n (wiring)\n)')
+        out = isolate(dsn, self.rules)
+        self.assertIn('(class kicad_default SIG "a-(1)"', out)
+        self.assertIn('"kicad_default~1" GND +5V', out)
+        self.assertIn('"kicad_default~2" AC_L', out)
+        self.assertIn('(class_class (classes "kicad_default~1" "kicad_default~2") (rule (clearance 8000)))', out)
+        self.assertEqual(out.count("("), out.count(")"))
+        self.assertEqual(isolate(dsn, rules.load(None)), dsn)
+
+    def test_the_placer_keeps_the_pads_apart(self):
+        def part(ref, net):
+            return place.Item(ref, (-1.0, -1.0, 1.0, 1.0), {"1": (0.0, 0.0)}, {"1": net},
+                              copper=((net, (-0.5, -0.5, 0.5, 0.5)),))
+
+        items = [part("J1", "AC_L"), part("R1", "GND")]
+        space = search.Space(items, (0.0, 0.0, 30.0, 20.0), [], [], {}, {}, {}, apart=place.Apart(self.rules.isolation()))
+        down = {"J1": (5.0, 10.0, 0)}
+        self.assertFalse(space.fits("R1", (13.0, 10.0, 0), down))
+        self.assertTrue(space.fits("R1", (15.0, 10.0, 0), down))
