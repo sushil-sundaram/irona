@@ -501,7 +501,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("search", help="try many placements, route each and rank them; the board is not changed")
     p.add_argument("project", type=Path)
     p.add_argument("--candidates", type=int, default=40, help="layouts to route (default 40)")
-    p.add_argument("--pool", type=int, default=0, help="placements to search (default 4 x candidates)")
+    p.add_argument("--pool", type=int, default=0, help="placements to search (default 4 x candidates, 16 x with a converter)")
     p.add_argument("--keep", type=int, default=5, help="layouts to list in the report (default 5)")
     p.add_argument("--jobs", type=int, default=0, help="parallel workers (default: one per processor)")
     p.add_argument("--seed", type=int, default=1)

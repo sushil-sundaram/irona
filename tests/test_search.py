@@ -32,6 +32,20 @@ class TestEstimate(unittest.TestCase):
         self.assertFalse(search._crossing((0, 0), (10, 0), (0, 1), (10, 1)))
 
 
+class TestWorthRouting(unittest.TestCase):
+    ITEMS = [place.Item("U1", (-1, -1, 1, 1), {"1": (1, 0), "2": (-1, 0), "3": (0, 1)}, {"1": "SW", "2": "A", "3": "B"}),
+             place.Item("L1", (-1, -1, 1, 1), {"1": (-1, 0)}, {"1": "SW"})]
+    NEAR = {"U1": (5, 5, 0), "L1": (9, 5, 0)}
+    FAR = {"U1": (5, 5, 0), "L1": (25, 5, 0)}
+
+    def test_a_placement_beyond_the_converter_limits_is_left_out_while_another_meets_them(self):
+        found = [(1.0, self.FAR), (2.0, self.NEAR)]
+        self.assertEqual(search.worth_routing(self.ITEMS, found, [], 5), [(2.0, self.NEAR)])
+
+    def test_placements_are_still_routed_when_none_meets_them(self):
+        self.assertEqual(search.worth_routing(self.ITEMS, [(1.0, self.FAR)], [], 5), [(1.0, self.FAR)])
+
+
 class TestCapacitors(unittest.TestCase):
     CHIP = place.Item("U1", (-2, -2, 2, 2), {"1": (-2, -1), "2": (-2, 1), "3": (2, 0)}, {"1": "V", "2": "V", "3": "S"})
     COIL = part("L1", {"1": "S", "2": "OUT"})

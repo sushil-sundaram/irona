@@ -266,3 +266,11 @@ def pick(found: List[Tuple[float, Positions]], count: int, apart: float = 1.0) -
             if len(chosen) == count:
                 break
     return chosen
+
+
+def worth_routing(items: List[place.Item], found: List[Tuple[float, Positions]], hot_loop: List[str],
+                  count: int) -> List[Tuple[float, Positions]]:
+    """The placements to route. One that is beyond the converter limits fails them however it is routed, so those
+    are left out whenever any placement meets them."""
+    met = [f for f in found if over_limits(items, f[1], hot_loop) <= 0.05]
+    return pick(met or found, count)
