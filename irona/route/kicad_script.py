@@ -66,6 +66,46 @@ def add_pours(board, pours):
         board.Add(zone)
 
 
+def split_points(start, end, points, within=1000):
+    """The `points` lying on the segment from `start` to `end` but at neither end, in order along it (all in nm)."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = (dx * dx + dy * dy) ** 0.5
+    found = {}
+    for x, y in points:
+        along = ((x - start[0]) * dx + (y - start[1]) * dy) / length if length else 0
+        across = abs((x - start[0]) * dy - (y - start[1]) * dx) / length if length else 0
+        if within < along < length - within and across <= within:
+            found[along] = (x, y)
+    return [found[k] for k in sorted(found)]
+
+
+def split_junctions(board):
+    """Cuts each track where another of its net ends on its middle, which KiCad reports as an unconnected end."""
+    tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
+    ends = {}
+    for t in tracks:
+        for p in (t.GetStart(), t.GetEnd()):
+            ends.setdefault((t.GetNetname(), t.GetLayer()), []).append((p.x, p.y))
+    for t in tracks:
+        start, end = t.GetStart(), t.GetEnd()
+        cuts = split_points((start.x, start.y), (end.x, end.y), ends[t.GetNetname(), t.GetLayer()])
+        if not cuts:
+            continue
+        last = pcbnew.VECTOR2I(*cuts[0])
+        rest = cuts[1:] + [(end.x, end.y)]
+        for x, y in rest:
+            piece = pcbnew.PCB_TRACK(board)
+            piece.SetStart(last)
+            last = pcbnew.VECTOR2I(x, y)
+            piece.SetEnd(last)
+            piece.SetWidth(t.GetWidth())
+            piece.SetLayer(t.GetLayer())
+            piece.SetNet(t.GetNet())
+            piece.SetLocked(t.IsLocked())
+            board.Add(piece)
+        t.SetEnd(pcbnew.VECTOR2I(*cuts[0]))
+
+
 def nets_cut_off(area, layers, planes):
     """The nets that a via inside a no-pour area could not join to any of their planes. `area` is its box, `layers`
     the layers it keeps copper off, and `planes` the board's zones as (net, layers, box)."""
@@ -104,6 +144,8 @@ def run(spec):
         raise SystemExit("KiCad could not import the Freerouting session file")
 
     add_copper(board, spec)
+    if spec.get("split_junctions"):
+        split_junctions(board)
     if "pours" in spec:
         add_pours(board, spec["pours"])
     solid = {tuple(p) for p in spec.get("solid_pads", [])}

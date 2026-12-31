@@ -64,6 +64,10 @@ def _graph(board, source: str, load: str, without_via: int = -1):
     seen: Dict[Any, Any] = {}
     for layer, x, y, node in points:
         join(node, seen.setdefault((layer, round(x / TOUCH_MM), round(y / TOUCH_MM)), node))
+    for n, v in enumerate(v for v in board.vias if v["net_name"] == net):
+        for layer, x, y, node in points:  # a track that stops on a via's copper, short of its centre, is joined to it
+            if n != without_via and layer in v["copper_layers"] and math.dist((x, y), v["at"]) <= v["size"] / 2:
+                join(node, ("via", n))
     for p in board.pads:
         if p["net_name"] != net:
             continue

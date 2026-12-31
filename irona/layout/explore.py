@@ -255,6 +255,7 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
             if not info.get("written") and info.get("nets") != []:
                 result["why"] = f"{name} did not write a board"
                 return result
+        _join_tees(folder)
         _share_vias(folder)
         result["solid_pads"] = _solid_starved(folder)
         errors, unrouted = route.Job(folder).check()
@@ -277,12 +278,15 @@ def _heavy_paths(folder: Path) -> List[str]:
     if not loads:
         return []
     rise, oz, _ = _copper(folder, board)
-    widths = {}
+    widths, counts = {}, {}
+    each = current.via_current(job.rules["via_drill"], rise)
     for load in loads:
+        counts[load["from"], load["to"]] = math.ceil(load["current_a"] / each)
         need = math.ceil(select.width_for(load["current_a"], rise, oz) * 20) / 20
         if need > HEAVY_MM:
             widths[load["from"], load["to"]] = need
-    copper_to_add, failed = heavy.plan(board, loads, widths, _spacing(job), job.rules["edge_clearance"])
+    via = {"size": job.rules["via_diameter"], "drill": job.rules["via_drill"], "count": counts}
+    copper_to_add, failed = heavy.plan(board, loads, widths, _spacing(job), job.rules["edge_clearance"], via)
     if copper_to_add["tracks"]:
         job.edit("heavy", lock=True, **copper_to_add)
         job.write()
@@ -311,6 +315,13 @@ def starved_pads(errors: Findings) -> List[Tuple[str, str]]:
     found = (re.search(r"[Pp]ad (\S+) \[[^\]]*\] of (\S+)", e["ref"]) for e in errors
              if e["code"] == "KICAD_STARVED_THERMAL")
     return sorted({(m.group(2), m.group(1)) for m in found if m})
+
+
+def _join_tees(folder: Path) -> None:
+    """A router may end a track on the middle of a long one, which KiCad reports as a loose end."""
+    job = route.Job(folder)
+    job.edit("tees", split_junctions=True)
+    job.write()
 
 
 def _share_vias(folder: Path) -> None:
@@ -504,7 +515,6 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     if min(candidates, keep, steps) < 1 or pool < 0 or jobs < 0:
         raise MissingInput("--candidates, --keep and --steps must be 1 or more")
     jobs = jobs or os.cpu_count() or 1
-    pool = max(pool or 4 * candidates, candidates)
     out = Path(out).resolve() if out else project / "irona-out" / "layout-search"
     if out.exists() and any(out.iterdir()) and not (out / MARKER).exists():
         raise MissingInput(f"{out} exists and is not an earlier search; choose another folder")
@@ -547,10 +557,12 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
                               watts, max_rise)
         board = _resized(bare, sc, *size)
         target = scene(project, board, data)
+    # few placements of a converter meet its limits, so more are looked for; placing costs little beside routing
+    pool = max(pool or (16 if search.switching(sc.items) else 4) * candidates, candidates)
     _progress("placing parts")
     with ProcessPoolExecutor(max_workers=jobs) as workers:
         found = _search(workers, target, start, job.zone_nets, critical, pool, seed, steps)
-    chosen = [p for _, p in search.pick(found, candidates)]
+    chosen = [p for _, p in search.worth_routing(target.items, found, target.where.hot_loop, candidates)]
     # layout 00 is Irona's own placement on the board's own outline: what every score is measured against
     todo = [(i, p, board, target) for i, p in enumerate(chosen, 1)]
     if not first.unplaced:

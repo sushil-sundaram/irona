@@ -73,6 +73,13 @@ class TestTracks(unittest.TestCase):
         self.assertEqual(found[0]["bucket"], "suggested")
 
 
+class TestJoins(unittest.TestCase):
+    def test_a_neck_is_seen_when_a_track_stops_on_a_via_short_of_its_centre(self):
+        b = board([track(0, 9.8, 5.0), track(10, 20, 0.5, layer="B.Cu")],
+                  [via(10.0, drill=3.0)], load_layers=("B.Cu",))
+        self.assertIn("CURRENT_TRACK_NARROW", codes(check(b)[0]))
+
+
 class TestVias(unittest.TestCase):
     def layer_change(self, vias):
         return board([track(0, 10, 5.0), track(10, 20, 5.0, layer="B.Cu")], vias, load_layers=("B.Cu",))

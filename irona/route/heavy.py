@@ -10,6 +10,9 @@ from irona.board import Board, convex_hull, segment_box_distance, segment_segmen
 
 Point = Tuple[float, float]
 STEP_MM = 0.2
+VIA_COST = 3.0  # mm of length a change of layer is worth
+VIA_GAP_MM = 0.2  # between the vias of a cluster
+ORDERS = 4  # orders of laying the paths to try
 TOLERANCE_MM = 1e-4  # copper exactly at its clearance is allowed
 TURN_COST = 0.1  # mm of length a change of direction is worth, so paths run straight
 MOVES = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -22,6 +25,7 @@ def _box_gap(box, p: Point) -> float:
 class _Grid:
     def __init__(self, board: Board, net: str, layer: str, keep: Callable[[str, str], float], edge_mm: float,
                  through: Point):
+        self.layer = layer
         x0, y0, x1, y1 = board.board_rect
         # a grid point falls on `through`, so a track leaves a fine-pitch pad from its very centre
         x0, y0 = x0 + (through[0] - x0) % STEP_MM, y0 + (through[1] - y0) % STEP_MM
@@ -69,50 +73,86 @@ class _Grid:
         return out
 
 
-def _search(grid: _Grid, a, b, width: float, neck: float, reach: float) -> Optional[List[Tuple[Point, bool]]]:
-    """(point, whether the track is narrowed there) from pad `a` to pad `b`, or None."""
-    wide, thin = grid.blocked(width), grid.blocked(neck)
+def _search(grids: List[_Grid], a, b, width: float, neck: float, reach: float,
+            change: Optional[bytearray] = None) -> Optional[List[Tuple[Point, bool, int]]]:
+    """(point, whether the track is narrowed there, index of its grid's layer) from pad `a` to pad `b`, or None.
+    `change` marks the cells with no room for the vias that would take the path to the other layer."""
+    first = grids[0]
+    blocked = [(g.blocked(width), g.blocked(neck)) for g in grids]
 
-    def narrowed(cell) -> Optional[bool]:
-        k = cell[1] * grid.w + cell[0]
+    def narrowed(cell, on: int) -> Optional[bool]:
+        k = cell[1] * first.w + cell[0]
+        wide, thin = blocked[on]
         if not wide[k]:
             return False
-        p = grid.at(cell)
+        p = first.at(cell)
         if not thin[k] and min(_box_gap(a["box"], p), _box_gap(b["box"], p)) <= reach:
             return True
         return None
 
     def centre_cell(pad):
-        return (round((pad["at"][0] - grid.x0) / STEP_MM), round((pad["at"][1] - grid.y0) / STEP_MM))
+        return (round((pad["at"][0] - first.x0) / STEP_MM), round((pad["at"][1] - first.y0) / STEP_MM))
 
     start, goal = centre_cell(a), centre_cell(b)
-    queue = [(0.0, 0.0, start, -1)]
-    best = {(start, -1): 0.0}
+    queue = [(0.0, 0.0, start, n, -1) for n, g in enumerate(grids) if g.layer in a["copper_layers"]]
+    best = {(start, n, -1): 0.0 for _, _, start, n, _ in queue}
     came: Dict[tuple, tuple] = {}
+
+    def reach_from(here, state, new):
+        if new < best.get(state, math.inf):
+            best[state] = new
+            came[state] = here
+            cell, on, heading = state
+            left = math.hypot(goal[0] - cell[0], goal[1] - cell[1]) * STEP_MM
+            heapq.heappush(queue, (new + left, new, cell, on, heading))
+
     while queue:
-        _, cost, cell, heading = heapq.heappop(queue)
-        if _box_gap(b["box"], grid.at(cell)) == 0 and abs(cell[0] - goal[0]) + abs(cell[1] - goal[1]) <= 1:
-            path, key = [], (cell, heading)
+        _, cost, cell, on, heading = heapq.heappop(queue)
+        here = (cell, on, heading)
+        if (grids[on].layer in b["copper_layers"] and _box_gap(b["box"], first.at(cell)) == 0
+                and abs(cell[0] - goal[0]) + abs(cell[1] - goal[1]) <= 1):
+            path, key = [], here
             while key:
-                path.append((grid.at(key[0]), narrowed(key[0]) is not False))
+                path.append((first.at(key[0]), narrowed(key[0], key[1]) is not False, key[1]))
                 key = came.get(key)
             return path[::-1]
-        if cost > best[cell, heading]:
+        if cost > best[here]:
             continue
+        if change is not None and heading >= 0 and not change[cell[1] * first.w + cell[0]]:
+            reach_from(here, (cell, 1 - on, -1), cost + VIA_COST)
         for d, (dx, dy) in enumerate(MOVES):
             nxt = (cell[0] + dx, cell[1] + dy)
-            if not (0 <= nxt[0] < grid.w and 0 <= nxt[1] < grid.h):
+            if not (0 <= nxt[0] < first.w and 0 <= nxt[1] < first.h):
                 continue
-            state = narrowed(nxt)
+            state = narrowed(nxt, on)
             if state is None:
                 continue
             new = cost + STEP_MM * math.hypot(dx, dy) * (3.0 if state else 1.0) + (TURN_COST if d != heading else 0)
-            if new < best.get((nxt, d), math.inf):
-                best[nxt, d] = new
-                came[nxt, d] = (cell, heading)
-                left = math.hypot(goal[0] - nxt[0], goal[1] - nxt[1]) * STEP_MM
-                heapq.heappush(queue, (new + left, new, nxt, d))
+            reach_from(here, (nxt, on, d), new)
     return None
+
+
+def _cluster(count: int, size: float) -> List[Point]:
+    """Where `count` vias sit about the point the path changes layer at."""
+    cols = math.ceil(math.sqrt(count))
+    rows = math.ceil(count / cols)
+    pitch = size + VIA_GAP_MM
+    return [((i % cols - (cols - 1) / 2) * pitch, (i // cols - (rows - 1) / 2) * pitch) for i in range(count)]
+
+
+def _no_change(grids: List[_Grid], board, net: str, offsets: List[Point], size: float) -> bytearray:
+    """The cells where the vias would not fit: they stay clear of other nets on both layers and outside every pad."""
+    radius = max(math.hypot(*o) for o in offsets) + size / 2
+    first = grids[0]
+    out = bytearray(map(max, *[g.blocked(2 * radius) for g in grids]))
+    near = [p["box"] for p in board.pads if p["net_name"] == net]
+    near += [tuple(v["at"]) * 2 for v in board.vias if v["net_name"] == net]
+    for box in near:
+        for j in range(first.h):
+            for i in range(first.w):
+                if _box_gap(box, first.at((i, j))) < radius + 0.1:
+                    out[j * first.w + i] = 1
+    return out
 
 
 def _segments(path: List[Tuple[Point, bool]], net: str, layer: str, width: float, neck: float) -> List[Dict[str, Any]]:
@@ -146,39 +186,85 @@ def _end_pour(path, pad, net: str, layer: str, width: float, name: str) -> Optio
 
 
 def plan(board: Board, loads: List[Dict[str, Any]], widths: Dict[Tuple[str, str], float],
-         keep: Callable[[str, str], float], edge_mm: float) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
-    """(tracks and pours to add, the loads no path was found for). `widths` is each load's (from, to) -> mm."""
+         keep: Callable[[str, str], float], edge_mm: float,
+         via: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
+    """(tracks, vias and pours to add, the loads no path was found for). `widths` is each load's (from, to) -> mm.
+    `via` gives the size and drill of a via and how many each load needs, and lets a path change outer layer.
+    The heaviest path goes first; one that then finds no room is moved to the front and all are laid again."""
+    order = sorted((x for x in loads if widths.get((x["from"], x["to"]))), key=lambda x: -x["current_a"])
+    best, tried = None, []
+    while order not in tried and len(tried) < ORDERS:
+        tried.append(order)
+        out, failed = _lay(board, order, widths, keep, edge_mm, via)
+        if best is None or len(failed) < len(best[1]):
+            best = out, failed
+        if not failed:
+            break
+        order = sorted(order, key=lambda x: f"{x['from']} -> {x['to']}" not in failed)
+    return best
+
+
+def _lay(board: Board, loads: List[Dict[str, Any]], widths: Dict[Tuple[str, str], float],
+         keep: Callable[[str, str], float], edge_mm: float,
+         via: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
+    """The paths laid one after another in the order given."""
     pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
     out: Dict[str, List[Dict[str, Any]]] = {"tracks": [], "vias": [], "pours": []}
     failed: List[str] = []
-    laid = list(board.tracks)
-    for load in sorted(loads, key=lambda x: -x["current_a"]):
+    laid, holes = list(board.tracks), list(board.vias)
+    for load in loads:
         key = (load["from"], load["to"])
-        width = widths.get(key)
-        if not width:
-            continue
+        width = widths[key]
         a, b = sorted((pads[load["from"]], pads[load["to"]]),  # the finer pad first: the grid is aligned to it
                       key=lambda p: min(p["box"][2] - p["box"][0], p["box"][3] - p["box"][1]))
         net = a["net_name"]
         small = min(min(p["box"][2] - p["box"][0], p["box"][3] - p["box"][1]) for p in (a, b))
         neck = round(min(width, small), 3)
         view = type("View", (), {"board_rect": board.board_rect, "pads": board.pads, "tracks": laid,
-                                 "vias": board.vias})()
-        for layer in ("F.Cu", "B.Cu"):
-            if layer not in a["copper_layers"] or layer not in b["copper_layers"]:
-                continue
-            path = _search(_Grid(view, net, layer, keep, edge_mm, a["at"]), a, b, width, neck, width * 0.9)
-            if path is None or len(path) < 2:
-                continue
-            tracks = _segments(path, net, layer, width, neck)
-            out["tracks"] += tracks
-            laid += [{"start": t["start"], "end": t["end"], "width_mm": t["width"], "layer": layer, "net_name": net}
-                     for t in tracks]
-            for n, (pad, way) in enumerate(((a, path), (b, path[::-1]))):
-                zone = _end_pour(way, pad, net, layer, width, f"irona-pour {key[0]} {key[1]} {n}")
-                if zone:
-                    out["pours"].append(zone)
-            break
-        else:
+                                 "vias": holes})()
+        found = None
+        # one layer if it can be, then both, joined by vias
+        tries = [[layer] for layer in ("F.Cu", "B.Cu") if layer in a["copper_layers"] and layer in b["copper_layers"]]
+        if via:
+            tries.append(["F.Cu", "B.Cu"])
+        for layers in tries:
+            grids = [_Grid(view, net, layer, keep, edge_mm, a["at"]) for layer in layers]
+            change = offsets = None
+            if len(layers) == 2:
+                offsets = _cluster(via["count"][key], via["size"])
+                change = _no_change(grids, view, net, offsets, via["size"])
+            path = _search(grids, a, b, width, neck, width * 0.9, change)
+            if path is not None and len(path) > 1:
+                found = path, layers, offsets
+                break
+        if found is None:
             failed.append(f"{key[0]} -> {key[1]}")
+            continue
+        path, layers, offsets = found
+        runs, begin = [], 0
+        for i in range(1, len(path) + 1):
+            if i == len(path) or path[i][2] != path[begin][2]:
+                runs.append(([(p, thin) for p, thin, _ in path[begin:i]], layers[path[begin][2]]))
+                begin = i
+        tracks = []
+        for way, layer in runs:
+            tracks += _segments(way, net, layer, width, neck)
+        for way, _ in runs[1:]:
+            x, y = way[0][0]
+            for dx, dy in offsets:
+                at = [round(x + dx, 4), round(y + dy, 4)]
+                out["vias"].append({"net": net, "at": at, "size": via["size"], "drill": via["drill"],
+                                    "layers": ["F.Cu", "B.Cu"]})
+                holes.append({"at": tuple(at), "size": via["size"], "net_name": net})
+                if dx or dy:
+                    tracks += [{"net": net, "layer": layer, "width": min(width, via["size"]),
+                                "start": [round(x, 4), round(y, 4)], "end": at} for layer in ("F.Cu", "B.Cu")]
+        out["tracks"] += tracks
+        laid += [{"start": t["start"], "end": t["end"], "width_mm": t["width"], "layer": t["layer"], "net_name": net}
+                 for t in tracks]
+        first, last = runs[0], runs[-1]
+        for n, (pad, way, layer) in enumerate(((a, first[0], first[1]), (b, last[0][::-1], last[1]))):
+            zone = _end_pour(way, pad, net, layer, width, f"irona-pour {key[0]} {key[1]} {n}")
+            if zone:
+                out["pours"].append(zone)
     return out, failed
