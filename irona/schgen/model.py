@@ -126,7 +126,9 @@ def load(path: Path) -> Model:
         if not _SHEET.match(sheet):
             problems.append(f"{where}: sheet '{sheet}' may hold only letters, digits, - and _")
         pins = raw.get("pins")
-        if not isinstance(pins, dict) or not pins:
+        if pins is None and symbol.startswith("Mechanical:"):  # a mounting hole or fiducial has nothing to join
+            pins = {}
+        elif not isinstance(pins, dict) or (not pins and not symbol.startswith("Mechanical:")):
             problems.append(f"{where}: needs a 'pins' table")
             pins = {}
         for key, net in pins.items():

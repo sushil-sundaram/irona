@@ -18,6 +18,9 @@ A project selects packs and gives its own inputs in `<project>/rules/project.tom
     [net_voltage]            # peak volts per net (fnmatch patterns); nets not listed count as 0 V
     "VIN" = 12
     "+48V*" = 48
+    [[isolation]]            # copper of the first nets stays this far from copper of the second, whatever the
+    between = [["AC_*"], ["+5V", "GND"]]   # IPC table says: what a safety standard asks between two circuits
+    mm = 8.0
 
 Without a project.toml, DEFAULT_PACKS are used with the defaults above.
 
@@ -93,9 +96,21 @@ def project_config(project_dir: Optional[Path]) -> Dict[str, Any]:
                 data = tomllib.loads(f.read_text(encoding="utf-8"))
             except tomllib.TOMLDecodeError as e:
                 raise PackError(f"{f}: {e}") from e
+            _check_isolation(data.get("isolation", []), f)
             cfg.update(data)
             cfg["source"] = str(f)
     return cfg
+
+
+def _check_isolation(value: Any, path: Path) -> None:
+    def nets(v: Any) -> bool:
+        return isinstance(v, list) and bool(v) and all(isinstance(n, str) and n for n in v)
+
+    if not (isinstance(value, list) and all(
+            isinstance(x, dict) and set(x) <= {"between", "mm", "why"} and isinstance(x.get("between"), list)
+            and len(x["between"]) == 2 and all(nets(side) for side in x["between"])
+            and isinstance(x.get("mm"), (int, float)) and x["mm"] > 0 for x in value)):
+        raise PackError(f"{path}: each [[isolation]] needs between = [[nets], [other nets]] and mm = a distance")
 
 
 # --------------------------------------------------------------------------- one value of one pack
@@ -214,7 +229,19 @@ class RuleSet:
         return max(fab, self.ipc_spacing(volts, column) if self.spacing_tables else 0.0)
 
     def clearance_between(self, net_a: str, net_b: str, outer: bool) -> float:
-        return self.clearance(outer, self.voltage_between(net_a, net_b))
+        return max(self.clearance(outer, self.voltage_between(net_a, net_b)), self.isolation_mm(net_a, net_b))
+
+    def isolation(self) -> List[Tuple[List[str], List[str], float]]:
+        """(nets, other nets, mm) for each [[isolation]] of rules/project.toml; names may be fnmatch patterns."""
+        return [(list(x["between"][0]), list(x["between"][1]), float(x["mm"]))
+                for x in self.config.get("isolation") or []]
+
+    def isolation_mm(self, net_a: str, net_b: str) -> float:
+        def among(net: str, patterns: List[str]) -> bool:
+            return any(net == p or fnmatch.fnmatchcase(net, p) for p in patterns)
+
+        return max([mm for a, b, mm in self.isolation()
+                    if (among(net_a, a) and among(net_b, b)) or (among(net_a, b) and among(net_b, a))], default=0.0)
 
     def voltage_bands(self) -> List[Tuple[str, float]]:
         """(net pattern, volts) for every net with a voltage, highest first."""
@@ -264,6 +291,7 @@ class RuleSet:
             "ipc_class": self.ipc_class,
             "emission_standard": self.emission_standard(),
             "net_voltage": self.config.get("net_voltage") or {},
+            **({"isolation": self.config["isolation"]} if self.config.get("isolation") else {}),
             "unverified_packs": [p["id"] for p in self.packs if p.get("verified") is False],
         }
 

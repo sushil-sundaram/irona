@@ -155,11 +155,12 @@ class Space:
     """Which positions are allowed: inside the outline, clear of keep-outs, holes and the other parts."""
 
     def __init__(self, items: List[place.Item], area: place.Box, obstacles: List[place.Box], edges: list,
-                 halo_mm: Dict[str, float], edge_side: Dict[str, str], fixed: Positions, spacing: float = 0.0):
+                 halo_mm: Dict[str, float], edge_side: Dict[str, str], fixed: Positions, spacing: float = 0.0,
+                 apart: Optional[place.Apart] = None):
         self.items = {i.ref: i for i in items}
         self.area, self.fixed, self.sides = area, fixed, edge_side
         halo = {r: max(halo_mm.get(r, 0.0), spacing) for r in self.items}
-        self.board = place._Board(area, list(obstacles), self.items, halo, edges)
+        self.board = place._Board(area, list(obstacles), self.items, halo, edges, apart)
         self.base = list(self.board.taken)
 
     def box(self, ref: str, position: place.Position) -> place.Box:
@@ -170,6 +171,8 @@ class Space:
     def fits(self, ref: str, position: place.Position, positions: Positions) -> bool:
         self.board.taken = self.base + [self.box(r, p) for r, p in positions.items() if r != ref]
         self.board.blocker = 0
+        if self.board.apart:
+            self.board.copper = {r: place.copper_at(self.items[r], p) for r, p in positions.items() if r != ref}
         return self.board.legal(self.items[ref], position)
 
     def on_edge(self, ref: str, position: place.Position) -> place.Position:
@@ -194,8 +197,11 @@ class Space:
         """Every movable part somewhere random, biggest first; None when they cannot all be fitted."""
         done = {r: p for r, p in self.fixed.items() if r in self.items}
         ax0, ay0, ax1, ay1 = self.area
-        order = sorted((r for r in start if r not in done),
-                       key=lambda r: (r not in self.sides, -len(self.items[r].pads), r))
+        def area(ref: str) -> float:
+            x0, y0, x1, y1 = self.items[ref].box
+            return (x1 - x0) * (y1 - y0)
+
+        order = sorted((r for r in start if r not in done), key=lambda r: (r not in self.sides, -area(r), r))
         for ref in order:
             for _ in range(400):
                 rotation = start[ref][2] if ref in self.sides else rng.choice((0, 90, 180, 270))

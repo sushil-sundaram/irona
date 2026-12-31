@@ -206,7 +206,7 @@ def _one(task) -> Optional[Tuple[float, search.Positions]]:
     keep = [(k[0] + ax0, k[1] + ay0, k[2] + ax0, k[3] + ay0) for k in sc.cfg.keepouts]
     spacing = rng.choice(SPACINGS)
     space = search.Space(sc.items, sc.area, keep + sc.obstacles, sc.edges, sc.where.halo_mm, sc.where.edge, fixed,
-                         spacing)
+                         spacing, sc.apart)
     usable = not number % 4 and all(space.fits(r, p, baseline) for r, p in baseline.items() if r not in space.fixed)
     start = dict(baseline) if usable else None
     for _ in range(25):  # on a tight board most random throws leave some part without room
@@ -253,6 +253,7 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
             if not info.get("written") and info.get("nets") != []:
                 result["why"] = f"{name} did not write a board"
                 return result
+        _share_vias(folder)
         result["solid_pads"] = _solid_starved(folder)
         errors, unrouted = route.Job(folder).check()
         result.update(measure(folder, pcb, data, critical, sc.items, sc.where.hot_loop, positions))
@@ -266,10 +267,16 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
     return result
 
 
+def _spacing(job):
+    """The mm two nets must stay apart under the project's voltage and [[isolation]] rules."""
+    return lambda a, b: job.ruleset.clearance_between(a, b, True)
+
+
 def _ground_vias(folder: Path, nets: Optional[set] = None) -> Tuple[Findings, Dict[str, Any]]:
     """Locked vias from the pads of poured nets, before any net is routed."""
     job = route.Job(folder)
-    copper, missed = fanout.fanout(Board(job.copy), job.zone_nets if nets is None else nets, job.rules)
+    copper, missed = fanout.fanout(Board(job.copy), job.zone_nets if nets is None else nets, job.rules,
+                                   _spacing(job))
     if copper["vias"]:
         job.edit("fanout", lock=True, **copper)
         job.write()
@@ -282,6 +289,30 @@ def starved_pads(errors: Findings) -> List[Tuple[str, str]]:
     found = (re.search(r"[Pp]ad (\S+) \[[^\]]*\] of (\S+)", e["ref"]) for e in errors
              if e["code"] == "KICAD_STARVED_THERMAL")
     return sorted({(m.group(2), m.group(1)) for m in found if m})
+
+
+def _share_vias(folder: Path) -> None:
+    """Adds vias beside each one that would carry more of a load's current than it can by itself. The routers
+    change layers with one via."""
+    job = route.Job(folder)
+    board = Board(job.copy)
+    loads = _loads(folder, board)
+    if not loads:
+        return
+    rise, _, _ = _copper(folder, board)
+    added = False
+    for load in loads:
+        board = Board(job.copy)
+        for via in copper.series_vias(board, load["from"], load["to"]):
+            count = math.ceil(load["current_a"] / current.via_current(via["drill"], rise)) - 1
+            if count < 1:
+                continue
+            found = fanout.beside(Board(job.copy), via, count, job.rules, _spacing(job))
+            if found["vias"]:
+                job.edit("shared", lock=True, **found)
+                added = True
+    if added:
+        job.write()
 
 
 def _solid_starved(folder: Path) -> List[str]:
@@ -468,7 +499,7 @@ def run(project_dir: Path, candidates: int = 40, pool: int = 0, keep: int = 5, j
     critical = select.critical_nets(data["components"], job.currents, sc.where.hot_loop, job.zone_nets,
                                     job.cfg["critical"], job.cfg["min_current_a"])
     first = place.place(sc.items, sc.area, sc.supplies, sc.where, keepouts=sc.cfg.keepouts, obstacles=sc.obstacles,
-                        edges=sc.edges)
+                        edges=sc.edges, apart=sc.apart)
     if shrink and _fixed_outline(sc):
         return [finding(pcb.name, "OUTLINE_FIXED", "your_call", f"--shrink cannot be used: {_fixed_outline(sc)}.")], {}
     no_room = [finding(r, "PLACE_NO_ROOM", "your_call", "No free position inside the outline.")

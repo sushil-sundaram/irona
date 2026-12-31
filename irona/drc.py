@@ -146,6 +146,7 @@ class DRCEngine:
         self.max_clearance_mm = max([self.clearance(a, "", True) for a in names] +
                                     [self.clearance(a, "", False) for a in names] +
                                     list(self.base_clearance.values()) + [0.1])
+        self.max_clearance_mm = max([self.max_clearance_mm] + [mm for _, _, mm in self.rules.isolation()])
         if len(names) <= 200:  # opposite-polarity pairs can need more than either net against ground
             self.max_clearance_mm = max([self.max_clearance_mm] + [self.clearance(a, b, True) for a in names for b in names])
 
@@ -177,7 +178,8 @@ class DRCEngine:
             classes = [self._classes.get(c, {}).get("clearance") or 0.0
                        for n in (net_a, net_b) if n for c in [self.netclass(n), *self._assigned.get(n, [])]]
             classes = [c for c in classes if c > self._usual_clearance + 1e-9]
-            self._clr_cache[key] = max([self.base_clearance[side], ipc] + classes)
+            self._clr_cache[key] = max([self.base_clearance[side], ipc, self.rules.isolation_mm(net_a, net_b)]
+                                       + classes)
         return self._clr_cache[key]
 
     @staticmethod

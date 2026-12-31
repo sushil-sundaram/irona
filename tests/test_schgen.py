@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import REPO
 
-from irona import sexpr
+from irona import circuit, sexpr
 from irona.contract import MissingInput
 from irona.docs import find_kicad_cli
 from irona.schgen import build, model, place, route, symbols
@@ -98,6 +98,17 @@ pins = {1="N"}
         text = "\n".join(cm.exception.problems)
         for word in ("schema", "UNUSED", "wrong", "up", "repeated", "C_BOOT", "NOCOLON", "colour", "duplicate", 'A"B'):
             self.assertIn(word, text)
+
+
+class TestMechanical(Tmp):
+    def test_a_mounting_hole_needs_no_pins(self):
+        path = self.dir / "circuit.toml"
+        path.write_text('schema = 1\n[[part]]\nref = "H1"\nsymbol = "Mechanical:MountingHole"\n'
+                        'footprint = "MountingHole:MountingHole_3.2mm_M3"\n')
+        self.assertEqual(model.load(path).parts[0].pins, {})
+        data = {"components": [{"ref": "H1", "pins": {}, "footprint": "MountingHole:MountingHole_3.2mm_M3"}],
+                "nets": []}
+        self.assertEqual(circuit.check(data), [])
 
 
 class TestSymbols(Tmp):

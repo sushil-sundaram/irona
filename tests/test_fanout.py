@@ -50,3 +50,27 @@ class TestFanout(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBeside(unittest.TestCase):
+    VIA = {"net_name": "PWR", "at": (10.0, 10.0), "size": 0.6, "drill": 0.3}
+
+    def of(self, *pads, tracks=()):
+        b = board(*pads, tracks=tracks)
+        b.vias = [self.VIA]
+        return b
+
+    def test_vias_are_added_beside_one_and_joined_to_it_on_both_layers(self):
+        copper = fanout.beside(self.of(), self.VIA, 2, RULES)
+        self.assertEqual((len(copper["vias"]), len(copper["tracks"])), (2, 4))
+        spots = [(10.0, 10.0)] + [tuple(v["at"]) for v in copper["vias"]]
+        for i, a in enumerate(spots):
+            for b in spots[i + 1:]:
+                self.assertGreaterEqual(math.dist(a, b), 0.7 - 1e-6)
+        self.assertEqual({t["layer"] for t in copper["tracks"]}, {"F.Cu", "B.Cu"})
+
+    def test_they_keep_the_distance_another_net_needs(self):
+        other = pad("R1", "1", "MAINS", 15.2, 10.0)
+        copper = fanout.beside(self.of(other), self.VIA, 1, RULES, lambda a, b: 4.0)
+        x, y = copper["vias"][0]["at"]
+        self.assertGreaterEqual(math.hypot(max(14.7 - x, 0, x - 15.7), max(9.5 - y, 0, y - 10.5)), 4.3 - 1e-6)
