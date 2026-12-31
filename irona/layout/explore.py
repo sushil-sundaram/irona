@@ -17,7 +17,7 @@ from irona.board import Board
 from irona.contract import MissingInput, finding, scratch_dir
 from irona.layout import place, search
 from irona.layout.commands import Findings, _project, _run_script, scene
-from irona.route import commands as route, fanout, pours, select
+from irona.route import commands as route, fanout, heavy, pours, select
 from irona.sim import copper, current, loop, settings as sim_settings
 from irona.sim.paths import COPPER_OHM_MM, path_ohms, poured_ohms
 
@@ -26,6 +26,7 @@ MARKER = ".irona-search"
 WEIGHTS = {"loop_mm": 0.15, "loop_nh": 0.15, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
            "total_mm": 0.05, "vias": 0.05}
 SWITCH_ROUTED_MM = 14.0  # routed switch-node copper no layout may exceed
+HEAVY_MM = 0.4           # a current path that needs more than this is laid before the routers run
 WIDEST_MM = 1.5          # the most a track is widened to meet a voltage-drop limit
 ROUTE_PASSES = 100       # Freerouting stops at 20 by default, which leaves STM32 signal lines open
 SPACINGS = (0.0, 0.2, 0.4, 0.8)  # extra room around each part, mm
@@ -243,8 +244,9 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
         shutil.copy2(placed, pcb)
         _widen(folder, pcb)
         planes = route.Job(folder).zone_nets  # ground vias are for these, not for the supply pours added next
-        if _loads(folder, Board(pcb)):
-            pours.add(folder, min_width_mm=WIDEST_MM)  # currents no track here can carry; does nothing otherwise
+        left = _heavy_paths(folder)
+        if left:  # no room for a track that wide: a pour may still do
+            pours.add(folder, min_width_mm=WIDEST_MM)
         # ground vias go in first, while there is still room beside every pad; the routers then go round them
         for name, step in (("ground vias", lambda f: _ground_vias(f, planes)),
                            ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
@@ -267,9 +269,29 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
     return result
 
 
+def _heavy_paths(folder: Path) -> List[str]:
+    """Lays the current paths that need a wide track before anything else is routed; returns those it could not."""
+    job = route.Job(folder)
+    board = Board(job.copy)
+    loads = _loads(folder, board)
+    if not loads:
+        return []
+    rise, oz, _ = _copper(folder, board)
+    widths = {}
+    for load in loads:
+        need = math.ceil(select.width_for(load["current_a"], rise, oz) * 20) / 20
+        if need > HEAVY_MM:
+            widths[load["from"], load["to"]] = need
+    copper_to_add, failed = heavy.plan(board, loads, widths, _spacing(job), job.rules["edge_clearance"])
+    if copper_to_add["tracks"]:
+        job.edit("heavy", lock=True, **copper_to_add)
+        job.write()
+    return failed
+
+
 def _spacing(job):
-    """The mm two nets must stay apart under the project's voltage and [[isolation]] rules."""
-    return lambda a, b: job.ruleset.clearance_between(a, b, True)
+    """The mm two nets must stay apart under the project's net classes, voltage and [[isolation]] rules."""
+    return lambda a, b: max(job.ruleset.clearance_between(a, b, True), job.class_clearance(a), job.class_clearance(b))
 
 
 def _ground_vias(folder: Path, nets: Optional[set] = None) -> Tuple[Findings, Dict[str, Any]]:

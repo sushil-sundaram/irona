@@ -79,14 +79,21 @@ class Job:
         out["edge_clearance"] = edge_clearance(pro, dru.read_text(encoding="utf-8") if dru.exists() else "")
         return out
 
+    def class_clearance(self, net: str) -> float:
+        """The most clearance a net class of this net asks for."""
+        return self._class_value(net, "clearance")
+
     def _class_width(self, net: str) -> float:
         """The widest track of the net classes this net is assigned to."""
+        return self._class_value(net, "track_width")
+
+    def _class_value(self, net: str, key: str) -> float:
         classes, patterns = netclass_values(self.pro)
         pro = json.loads(self.pro.read_text(encoding="utf-8")) if self.pro.exists() else {}
         assigned = ((pro.get("net_settings") or {}).get("netclass_assignments") or {}).get(net) or []
         names = [assigned] if isinstance(assigned, str) else list(assigned)
         names += [cls for pattern, cls in patterns if fnmatch.fnmatchcase(net, pattern)]
-        return max([float(classes.get(n, {}).get("track_width") or 0) for n in names], default=0.0)
+        return max([float(classes.get(n, {}).get(key) or 0) for n in names], default=0.0)
 
     def width(self, net: str) -> float:
         need = select.width_for(self.currents.get(net, 0), self.cfg["temp_rise_c"], 1.0)

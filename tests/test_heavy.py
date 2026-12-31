@@ -1,0 +1,44 @@
+import unittest
+from types import SimpleNamespace
+
+from irona.board import segment_box_distance
+from irona.route import heavy
+
+KEEP = 0.2
+
+
+def pad(ref, net, x, y, w, h):
+    return {"fp_ref": ref, "num": "1", "net_name": net, "at": (x, y), "copper_layers": ["F.Cu"],
+            "box": (x - w / 2, y - h / 2, x + w / 2, y + h / 2)}
+
+
+class HeavyPaths(unittest.TestCase):
+    def plan(self, pads):
+        board = SimpleNamespace(board_rect=(0.0, 0.0, 20.0, 10.0), pads=pads, tracks=[], vias=[])
+        loads = [{"from": "A.1", "to": "B.1", "current_a": 3.0}]
+        return heavy.plan(board, loads, {("A.1", "B.1"): 1.4}, lambda a, b: KEEP, 0.2)
+
+    def test_a_wide_track_necks_down_to_leave_a_fine_pitch_pin_and_keeps_its_clearance(self):
+        pin = pad("A", "SW", 5.065, 4.935, 0.67, 0.3)  # off any grid a board corner would give
+        pins = [pad("N1", "BST", 5.065, 5.435, 0.67, 0.3), pad("N2", "VIN", 5.065, 4.435, 0.67, 0.3)]
+        copper, failed = self.plan([pin, pad("B", "SW", 14.0, 5.0, 2.0, 2.5)] + pins)
+
+        self.assertEqual(failed, [])
+        widths = {t["width"] for t in copper["tracks"]}
+        self.assertEqual(widths, {0.3, 1.4})
+        for t in copper["tracks"]:
+            for other in pins:
+                gap = segment_box_distance(tuple(t["start"]), tuple(t["end"]), other["box"]) - t["width"] / 2
+                self.assertGreaterEqual(gap, KEEP - 1e-3, t)
+        self.assertTrue(copper["pours"])
+
+    def test_a_path_with_no_room_is_reported(self):
+        wall = pad("W", "GND", 10.0, 5.0, 1.0, 10.0)
+        copper, failed = self.plan([pad("A", "SW", 4.0, 5.0, 2.0, 2.0), pad("B", "SW", 16.0, 5.0, 2.0, 2.0), wall])
+
+        self.assertEqual(failed, ["A.1 -> B.1"])
+        self.assertEqual(copper["tracks"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
