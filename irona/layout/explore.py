@@ -278,7 +278,8 @@ def _ground_vias(folder: Path, nets: Optional[set] = None) -> Tuple[Findings, Di
 
 def starved_pads(errors: Findings) -> List[Tuple[str, str]]:
     """(part, pad) for each pad KiCad says its pour reaches with too few thermal spokes."""
-    found = (re.search(r"Pad (\S+) \[[^\]]*\] of (\S+) on", e["ref"]) for e in errors
+    # KiCad writes "Pad 4 [GND] of Y1 on F.Cu" for a surface pad and "PTH pad 4 [GND] of J4" for a through-hole one
+    found = (re.search(r"[Pp]ad (\S+) \[[^\]]*\] of (\S+)", e["ref"]) for e in errors
              if e["code"] == "KICAD_STARVED_THERMAL")
     return sorted({(m.group(2), m.group(1)) for m in found if m})
 
@@ -287,11 +288,16 @@ def _solid_starved(folder: Path) -> List[str]:
     """Where a pour cannot reach a pad with two thermal spokes, join that pad to it solidly. The connection is
     better for current and heat, and harder to solder by hand, so the pads are named in the results."""
     job = route.Job(folder)
-    pads = starved_pads(job.check()[0])
-    if pads:
-        job.edit("solid", solid_pads=pads)
+    joined: List[Tuple[str, str]] = []
+    for _ in range(3):  # refilling the pour can leave another pad short
+        pads = [p for p in starved_pads(job.check()[0]) if p not in joined]
+        if not pads:
+            break
+        joined += pads
+        job.edit("solid", solid_pads=joined)
+    if joined:
         job.write()
-    return [f"{ref}.{number}" for ref, number in pads]
+    return [f"{ref}.{number}" for ref, number in sorted(joined)]
 
 
 def picture(pcb: Path) -> str:
