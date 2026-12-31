@@ -131,6 +131,10 @@ class TestScore(unittest.TestCase):
         errors = [{"code": "KICAD_STARVED_THERMAL", "ref": ref}, {"code": "KICAD_CLEARANCE", "ref": ref}]
         self.assertEqual(explore.starved_pads(errors), [("Y1", "4")])
 
+    def test_starved_through_hole_pads_are_read_too(self):
+        errors = [{"code": "KICAD_STARVED_THERMAL", "ref": "Zone [GND] on F.Cu, priority 0 / PTH pad 4 [GND] of J4"}]
+        self.assertEqual(explore.starved_pads(errors), [("J4", "4")])
+
     def test_switch_nets_join_an_inductor_to_a_chip(self):
         parts = [{"ref": "U1", "pins": {"1": "SW", "2": "VIN", "3": "GND"}},
                  {"ref": "L1", "pins": {"1": "SW", "2": "OUT"}}]
