@@ -40,6 +40,21 @@ def edge_clearance(pro: Dict[str, Any], dru: str) -> float:
     return 0.5 if set_to is None else float(set_to)  # KiCad's own default
 
 
+def board_rules(pro_file: Path) -> Dict[str, float]:
+    """The Default net class, raised to the board minimums."""
+    pro = json.loads(pro_file.read_text(encoding="utf-8")) if pro_file.exists() else {}
+    classes = (pro.get("net_settings") or {}).get("classes") or []
+    default = next((c for c in classes if c.get("name") == "Default"), {})
+    mins = ((pro.get("board") or {}).get("design_settings") or {}).get("rules") or {}
+    floor = {"clearance": "min_clearance", "track_width": "min_track_width",
+             "via_diameter": "min_via_diameter", "via_drill": "min_through_hole_diameter"}
+    base = {"clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
+    out = {k: max(float(default.get(k) or v), float(mins.get(floor[k]) or 0)) for k, v in base.items()}
+    dru = pro_file.with_suffix(".kicad_dru")
+    out["edge_clearance"] = edge_clearance(pro, dru.read_text(encoding="utf-8") if dru.exists() else "")
+    return out
+
+
 class Job:
     """One project's board, its settings and a scratch copy to work on."""
 
@@ -66,18 +81,7 @@ class Job:
         self.ruleset = rule_packs.load(self.project, layers=self.layers)
 
     def _rules(self) -> Dict[str, float]:
-        """The Default net class, raised to the board minimums."""
-        pro = json.loads(self.pro.read_text(encoding="utf-8")) if self.pro.exists() else {}
-        classes = (pro.get("net_settings") or {}).get("classes") or []
-        default = next((c for c in classes if c.get("name") == "Default"), {})
-        mins = ((pro.get("board") or {}).get("design_settings") or {}).get("rules") or {}
-        floor = {"clearance": "min_clearance", "track_width": "min_track_width",
-                 "via_diameter": "min_via_diameter", "via_drill": "min_through_hole_diameter"}
-        base = {"clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}
-        out = {k: max(float(default.get(k) or v), float(mins.get(floor[k]) or 0)) for k, v in base.items()}
-        dru = self.pro.with_suffix(".kicad_dru")
-        out["edge_clearance"] = edge_clearance(pro, dru.read_text(encoding="utf-8") if dru.exists() else "")
-        return out
+        return board_rules(self.pro)
 
     def _class_width(self, net: str) -> float:
         """The widest track of the net classes this net is assigned to."""
