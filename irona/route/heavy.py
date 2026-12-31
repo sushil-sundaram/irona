@@ -10,6 +10,7 @@ from irona.board import Board, convex_hull, segment_box_distance, segment_segmen
 
 Point = Tuple[float, float]
 STEP_MM = 0.2
+ORDERS = 4  # orders of laying the paths to try
 TOLERANCE_MM = 1e-4  # copper exactly at its clearance is allowed
 TURN_COST = 0.1  # mm of length a change of direction is worth, so paths run straight
 MOVES = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -147,16 +148,31 @@ def _end_pour(path, pad, net: str, layer: str, width: float, name: str) -> Optio
 
 def plan(board: Board, loads: List[Dict[str, Any]], widths: Dict[Tuple[str, str], float],
          keep: Callable[[str, str], float], edge_mm: float) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
-    """(tracks and pours to add, the loads no path was found for). `widths` is each load's (from, to) -> mm."""
+    """(tracks and pours to add, the loads no path was found for). `widths` is each load's (from, to) -> mm.
+    The heaviest path goes first; one that then finds no room is moved to the front and all are laid again."""
+    order = sorted((x for x in loads if widths.get((x["from"], x["to"]))), key=lambda x: -x["current_a"])
+    best, tried = None, []
+    while order not in tried and len(tried) < ORDERS:
+        tried.append(order)
+        out, failed = _lay(board, order, widths, keep, edge_mm)
+        if best is None or len(failed) < len(best[1]):
+            best = out, failed
+        if not failed:
+            break
+        order = sorted(order, key=lambda x: f"{x['from']} -> {x['to']}" not in failed)
+    return best
+
+
+def _lay(board: Board, loads: List[Dict[str, Any]], widths: Dict[Tuple[str, str], float],
+         keep: Callable[[str, str], float], edge_mm: float) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
+    """The paths laid one after another in the order given."""
     pads = {f"{p['fp_ref']}.{p['num']}": p for p in board.pads}
     out: Dict[str, List[Dict[str, Any]]] = {"tracks": [], "vias": [], "pours": []}
     failed: List[str] = []
     laid = list(board.tracks)
-    for load in sorted(loads, key=lambda x: -x["current_a"]):
+    for load in loads:
         key = (load["from"], load["to"])
-        width = widths.get(key)
-        if not width:
-            continue
+        width = widths[key]
         a, b = sorted((pads[load["from"]], pads[load["to"]]),  # the finer pad first: the grid is aligned to it
                       key=lambda p: min(p["box"][2] - p["box"][0], p["box"][3] - p["box"][1]))
         net = a["net_name"]

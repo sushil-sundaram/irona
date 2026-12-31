@@ -32,6 +32,18 @@ class HeavyPaths(unittest.TestCase):
                 self.assertGreaterEqual(gap, KEEP - 1e-3, t)
         self.assertTrue(copper["pours"])
 
+    def test_a_path_shut_out_by_a_heavier_one_is_laid_first_on_the_next_try(self):
+        # C-D is the heavier path and, laid first, stands in the way of A-B; A-B first leaves room for both
+        pads = [pad("A", "P1", 4.0, 5.0, 1.0, 1.0), pad("B", "P1", 16.0, 5.0, 1.0, 1.0),
+                pad("C", "P2", 10.0, 8.5, 1.0, 1.0), pad("D", "P2", 10.0, 1.5, 1.0, 1.0),
+                pad("W", "GND", 0.9, 5.0, 1.8, 10.0), pad("X", "GND", 19.1, 5.0, 1.8, 10.0)]
+        board = SimpleNamespace(board_rect=(0.0, 0.0, 20.0, 10.0), pads=pads, tracks=[], vias=[])
+        loads = [{"from": "C.1", "to": "D.1", "current_a": 3.0}, {"from": "A.1", "to": "B.1", "current_a": 2.0}]
+        widths = {("A.1", "B.1"): 1.0, ("C.1", "D.1"): 1.0}
+
+        self.assertEqual(heavy._lay(board, loads, widths, lambda a, b: KEEP, 0.2)[1], ["A.1 -> B.1"])
+        self.assertEqual(heavy.plan(board, loads, widths, lambda a, b: KEEP, 0.2)[1], [])
+
     def test_a_path_with_no_room_is_reported(self):
         wall = pad("W", "GND", 10.0, 5.0, 1.0, 10.0)
         copper, failed = self.plan([pad("A", "SW", 4.0, 5.0, 2.0, 2.0), pad("B", "SW", 16.0, 5.0, 2.0, 2.0), wall])
