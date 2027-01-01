@@ -151,6 +151,15 @@ class TestPours(unittest.TestCase):  # 5 A on 1 oz at 10 K needs about 2.8 mm
         found, _ = check(board([track(0, 20, 0.3)], zones=[pour(-1, -3, 21, 3)]))
         self.assertEqual(codes(found), ["CURRENT_OK"])
 
+    def test_a_wide_track_is_not_failed_by_a_pour_that_covers_only_its_end(self):
+        found, _ = check(board([track(0, 20, 5.0)], zones=[pour(-1, -3, 3, 3)]))
+        self.assertEqual(codes(found), ["CURRENT_OK"])
+
+    def test_a_narrow_track_beside_a_necked_pour_does_not_excuse_it(self):
+        zones = [pour(-1, -3, 8, 3), pour(8, -0.5, 13, 0.5), pour(13, -3, 21, 3)]
+        found, _ = check(board([track(0, 20, 0.5)], zones=zones))
+        self.assertEqual([f["bucket"] for f in found], ["your_call"])
+
     def test_copper_that_does_not_touch_the_pad_is_not_counted(self):
         found, _ = check(board([], zones=[pour(1.2, -3, 21, 3)]))
         self.assertEqual(codes(found), ["CURRENT_COPPER_NARROW"])
