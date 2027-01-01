@@ -7,6 +7,7 @@ vias share the current in a way not modelled here, so they are not judged."""
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 from irona import rules
@@ -160,6 +161,8 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
                     row.update(shared_layers=2)
                     text = (f"copper at least {halves[0]:.2f} mm wide on each outer layer joins them, taking the "
                             f"layers to carry half each.")
+        if judged and not text and not (narrow or weak) and _tracks_alone(board, x, rise_c, outer_oz, inner_oz):
+            text = "the tracks and vias carry it without the pour, within the allowed rise."
         if text:
             findings.append(finding(x["net"], "CURRENT_OK", "suggested", f"{path}: {text}"))
             rows.append(row)
@@ -202,6 +205,22 @@ def check(board, loads: List[Dict[str, Any]], rise_c: float, outer_oz: float,
                                         f"or no connection), so nothing is judged."))
         rows.append(row)
     return findings, rows
+
+
+def _tracks_alone(board, x: Dict[str, Any], rise_c: float, outer_oz: float, inner_oz: float) -> bool:
+    """Whether the path holds with every pour taken away: there are tracks it has to run through, all wide enough,
+    and no via it has to cross alone. A pour only adds copper, so a narrow one beside such tracks does no harm."""
+    bare = SimpleNamespace(pads=board.pads, tracks=board.tracks, vias=board.vias, zones=[])
+    tracks = copper.series_tracks(bare, x["from"], x["to"])
+    if not tracks:
+        return False
+    for t in tracks:
+        outer = t["layer"] in ("F.Cu", "B.Cu")
+        need = select.width_for(x["current_a"], rise_c, outer_oz if outer else inner_oz, outer)
+        if t["exposed_mm"] >= t["width_mm"] and t["width_mm"] < need - ROUNDING_MM:
+            return False
+    return all(x["current_a"] <= via_current(v["drill"], rise_c)
+               for v in copper.series_vias(bare, x["from"], x["to"]))
 
 
 def run(project_dir: Path) -> Tuple[Findings, Dict[str, Any]]:

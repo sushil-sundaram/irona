@@ -26,7 +26,7 @@ MARKER = ".irona-search"
 WEIGHTS = {"loop_mm": 0.15, "loop_nh": 0.15, "switch_mm": 0.15, "cap_mm": 0.15, "area_mm2": 0.10, "critical_mm": 0.10, "drop_mv": 0.10,
            "total_mm": 0.05, "vias": 0.05}
 SWITCH_ROUTED_MM = 14.0  # routed switch-node copper no layout may exceed
-HEAVY_MM = 0.4           # a current path that needs more than this is laid before the routers run
+HEAVY_MM = 0.25          # a current path that needs more than this is laid before the routers run
 WIDEST_MM = 1.5          # the most a track is widened to meet a voltage-drop limit
 ROUTE_PASSES = 100       # Freerouting stops at 20 by default, which leaves STM32 signal lines open
 SPACINGS = (0.0, 0.2, 0.4, 0.8)  # extra room around each part, mm
@@ -247,6 +247,10 @@ def _layout(number: int, positions: search.Positions, project: Path, bare: Path,
         left = _heavy_paths(folder)
         if left:  # no room for a track that wide: a pour may still do
             pours.add(folder, min_width_mm=WIDEST_MM)
+            stuck = _beyond_routers(folder, left)
+            if stuck:  # routing the rest would be time spent on a layout that already fails
+                result["why"] = f"no room for the wide copper of {', '.join(stuck)}"
+                return result
         # ground vias go in first, while there is still room beside every pad; the routers then go round them
         for name, step in (("ground vias", lambda f: _ground_vias(f, planes)),
                            ("route critical", lambda f: route.route_critical(f, keep_locked=True)),
@@ -291,6 +295,17 @@ def _heavy_paths(folder: Path) -> List[str]:
         job.edit("heavy", lock=True, **copper_to_add)
         job.write()
     return failed
+
+
+def _beyond_routers(folder: Path, left: List[str]) -> List[str]:
+    """Of the paths left without copper, those no router can finish: they need more than the widest track one lays,
+    and no pour carries them."""
+    board = Board(route.Job(folder).copy)
+    rise, outer, inner = _copper(folder, board)
+    return [name for load in _loads(folder, board)
+            for name in [f"{load['from']} -> {load['to']}"]
+            if name in left and select.width_for(load["current_a"], rise, outer) > WIDEST_MM
+            and any(f["code"] != "CURRENT_OK" for f in current.check(board, [load], rise, outer, inner)[0])]
 
 
 def _spacing(job):
